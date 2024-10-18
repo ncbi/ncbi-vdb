@@ -208,16 +208,19 @@ enum KDBContents_Column_Attributes {
     cca_HasChecksum_MD5 = 32,
     cca_ReversedByteOrder = 64,
     cca_IsStatic = 128,
+    cca_HasSchema = 256,
 };
 
 enum KDBContents_Table_Attributes {
     cta_HasColumns = 16,
     cta_HasIndices = 32,
+    cta_HasSchema = 64,
 };
 
 enum KDBContents_Database_Attributes {
     cda_HasTables = 16,
     cda_HasDatabases = 32,
+    cda_HasSchema = 64,
 };
 
 enum KDBContents_Index_Attributes {

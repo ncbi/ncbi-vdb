@@ -838,6 +838,118 @@ LIB_EXPORT int CC VDBManagerPathTypeVP ( const VDBManager * self,
     return kptBadPath;
 }
 
+static rc_t VTablePathContents_1(VTable const *const db, KDBContents *const result)
+{
+    return -1;
+}
+
+LIB_EXPORT rc_t CC VTablePathContents(VDatabase const *const db, KDBContents const **const presult)
+{
+    return -1;
+}
+
+static rc_t VDatabasePathContents_1(VDatabase const *const db, KDBContents *const result)
+{
+    return -1;
+}
+
+LIB_EXPORT rc_t CC VDatabasePathContents(VDatabase const *const db
+                                         , KDBContents const **const presult
+                                         , int levelOfDetail
+                                         )
+{
+    return -1;
+}
+
+static rc_t VDBPathContents_GatherTable(VDBManager const *const mgr
+                                        , KDBContents const *const result
+                                        )
+{
+    return -1;
+}
+
+static rc_t VDBPathContents_CheckSchema(KMetadata const *const meta
+                                        , KDBContents *const result)
+{
+    KMDataNode const *node = NULL;
+    rc_t rc = KMetadataOpenNodeRead(meta, &node, "schema");
+    KMDataNodeRelease(node);
+    if (rc == 0)
+        result->attributes |= cca_HasSchema;
+    return rc;
+}
+
+static rc_t VDBPathContents_CheckDatabaseSchema(VDBManager const *const mgr
+                                                , KDBContents *const result)
+{
+    KDatabase const *db = NULL;
+    rc_t rc = KDBManagerOpenDBRead(mgr->kmgr, &db, "%s", result->name);
+    if (rc == 0) {
+        KMetadata const *meta = NULL;
+        rc = KDatabaseOpenMetadataRead(db, &meta);
+        KDatabaseRelease(db);
+        if (rc == 0) {
+            rc = VDBPathContents_CheckSchema(meta, result);
+            KMetadataRelease(meta);
+        }
+    }
+    return rc;
+}
+
+static rc_t VDBPathContents_GatherDatabase(VDBManager const *const mgr
+                                           , KDBContents *const result
+                                           )
+{
+    KDatabase const *db = NULL;
+    rc_t rc = KDBManagerOpenDBRead(mgr->kmgr, &db, "%s", result->name);
+    if (rc == 0) {
+        KMetadata const *meta = NULL;
+        rc = KDatabaseOpenMetadataRead(<#const struct KDatabase *self#>, <#const KMetadata **meta#>)
+    }
+    return rc;
+}
+
+LIB_EXPORT rc_t CC VDBManagerVPathContents(const VDBManager * self
+                                           , KDBContents const **presult
+                                           , int levelOfDetail
+                                           , const char *path, va_list args )
+{
+    rc_t rc = 0;
+    
+    if (self == NULL)
+        return RC(rcVDB, rcPath, rcAccessing, rcSelf, rcNull);
+
+    rc = KDBManagerVPathContents(self->kmgr, presult, levelOfDetail, path, args);
+    if (rc == 0 && levelOfDetail == lod_Full) {
+        KDBContents *result = (KDBContents *)*presult;
+
+        switch (result->dbtype) {
+        case kptDatabase:
+            return VDBPathContents_GatherDatabase(self, result);
+        case kptTable:
+            return VDBPathContents_GatherTable(self, result);
+        default:
+            break;
+        }
+    }
+    return rc;
+}
+
+LIB_EXPORT rc_t CC VDBManagerPathContents(const VDBManager * self
+                                          , KDBContents const **presult
+                                          , int levelOfDetail
+                                          , const char *path, ... )
+{
+    rc_t rc = 0;
+    va_list args;
+    
+    va_start(args, path);
+    rc = VDBManagerVPathContents(self, presult, levelOfDetail, path, args);
+    va_end(args);
+    
+    return rc;
+}
+
 static int CC VDBManagerVPathTypeUnreliable ( const VDBManager * self,
     const char *path, va_list args )
 {

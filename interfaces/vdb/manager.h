@@ -197,6 +197,18 @@ VDB_EXTERN int CC VDBManagerVPathType ( const VDBManager * self,
     const char *path, va_list args );
 #define VDBManagerPathTypeVPath VDBManagerPathTypeVP
 
+typedef struct VDBPathContents VDBPathContents;
+
+LIB_EXPORT rc_t CC VDBManagerVPathContents(const VDBManager * self
+                                           , KDBContents const **presult
+                                           , int levelOfDetail
+                                           , const char *path, va_list args )
+
+LIB_EXPORT rc_t CC VDBManagerPathContents(const VDBManager * self
+                                          , KDBContents const **presult
+                                          , int levelOfDetail
+                                          , const char *path, ... )
+
 
 /* GetCacheRoot
  *  query the cache-root

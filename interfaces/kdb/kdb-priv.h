@@ -114,6 +114,8 @@ KDB_EXTERN rc_t KDBManagerOpenPathTypeRead ( const struct KDBManager * mgr, cons
  */
 KDB_EXTERN rc_t CC KDBManagerPathContents(const KDBManager *self, KDBContents const **result, int levelOfDetail, const char *path, ...);
 
+KDB_EXTERN rc_t KDBManagerVPathContents(const KDBManager *self, KDBContents const **result, int levelOfDetail, const char *path, va_list args);
+
 /*--------------------------------------------------------------------------
  * KDatabase
  */
