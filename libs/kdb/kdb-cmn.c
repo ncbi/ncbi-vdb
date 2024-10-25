@@ -740,9 +740,27 @@ static void KDBGetPathContents_Databases(KDBContents *result, const struct KDire
     }
 }
 
-static rc_t KDBVGetPathContents_1(KDBContents const **presult, int levelOfDetail, const struct KDirectory *const dir, KPathType fstype, char const *const path, va_list args)
+/// This will return the file system's type, which will be 0 for URL's. `args` is *not* consumed.
+static KPathType VGetPathType(const char *path, va_list args)
+{
+    KDirectory *ndir = NULL;
+    KPathType result = 0;
+    va_list copy;
+    rc_t rc = KDirectoryNativeDir(&ndir);
+    assert(rc == 0);
+    
+    va_copy(copy, args);
+    result = KDirectoryVPathType(ndir, path, copy);
+    va_end(copy);
+    
+    KDirectoryRelease(ndir);
+    return result;
+}
+
+static rc_t KDBVGetPathContents_1(KDBContents const **presult, int levelOfDetail, const struct KDirectory *const dir, char const *const path, va_list args)
 {
     KDBContents *result = NULL;
+    KPathType fstype = VGetPathType(path, args);
     KPathType type = KDirectoryPathType(dir, ".");
 
     *presult = (result = KDBContentsVMake(fstype, NULL, NULL, path, args));
@@ -780,20 +798,20 @@ static rc_t KDBVGetPathContents_1(KDBContents const **presult, int levelOfDetail
     return 0;
 }
 
-rc_t KDBVGetPathContents(KDBContents const **presult, int levelOfDetail, const struct KDirectory *const dir, KPathType type, char const *const path, va_list args)
+rc_t KDBVGetPathContents(KDBContents const **presult, int levelOfDetail, const struct KDirectory *const dir, char const *const path, va_list args)
 {
     if (presult == NULL || dir == NULL || path == NULL)
         return RC(rcDB, rcDirectory, rcVisiting, rcParam, rcNull);
 
-    return KDBVGetPathContents_1(presult, levelOfDetail, dir, type, path, args);
+    return KDBVGetPathContents_1(presult, levelOfDetail, dir, path, args);
 }
 
-rc_t KDBGetPathContents(KDBContents const **presult, int levelOfDetail, const struct KDirectory *dir, KPathType type, char const *path, ...)
+rc_t KDBGetPathContents(KDBContents const **presult, int levelOfDetail, const struct KDirectory *dir, char const *path, ...)
 {
     rc_t rc = 0;
     va_list ap;
     va_start(ap, path);
-    rc = KDBVGetPathContents(presult, levelOfDetail, dir, type, path, ap);
+    rc = KDBVGetPathContents(presult, levelOfDetail, dir, path, ap);
     va_end(ap);
     return rc;
 }

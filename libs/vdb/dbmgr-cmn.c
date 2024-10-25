@@ -838,35 +838,7 @@ LIB_EXPORT int CC VDBManagerPathTypeVP ( const VDBManager * self,
     return kptBadPath;
 }
 
-static rc_t VTablePathContents_1(VTable const *const db, KDBContents *const result)
-{
-    return -1;
-}
-
-LIB_EXPORT rc_t CC VTablePathContents(VDatabase const *const db, KDBContents const **const presult)
-{
-    return -1;
-}
-
-static rc_t VDatabasePathContents_1(VDatabase const *const db, KDBContents *const result)
-{
-    return -1;
-}
-
-LIB_EXPORT rc_t CC VDatabasePathContents(VDatabase const *const db
-                                         , KDBContents const **const presult
-                                         , int levelOfDetail
-                                         )
-{
-    return -1;
-}
-
-static rc_t VDBPathContents_GatherTable(VDBManager const *const mgr
-                                        , KDBContents const *const result
-                                        )
-{
-    return -1;
-}
+/// MARK: Path Contents -- BEGIN
 
 static rc_t VDBPathContents_CheckSchema(KMetadata const *const meta
                                         , KDBContents *const result)
@@ -877,6 +849,14 @@ static rc_t VDBPathContents_CheckSchema(KMetadata const *const meta
     if (rc == 0)
         result->attributes |= cca_HasSchema;
     return rc;
+}
+
+static rc_t VDBPathContents_GatherTable(VDBManager const *const mgr
+                                        , VDBContents **const presult
+                                        , KDBContents const *const result
+                                        )
+{
+    return -1;
 }
 
 static rc_t VDBPathContents_CheckDatabaseSchema(VDBManager const *const mgr
@@ -897,37 +877,33 @@ static rc_t VDBPathContents_CheckDatabaseSchema(VDBManager const *const mgr
 }
 
 static rc_t VDBPathContents_GatherDatabase(VDBManager const *const mgr
-                                           , KDBContents *const result
+                                           , VDBContents **const presult
+                                           , KDBContents const *const contents
                                            )
 {
-    KDatabase const *db = NULL;
-    rc_t rc = KDBManagerOpenDBRead(mgr->kmgr, &db, "%s", result->name);
-    if (rc == 0) {
-        KMetadata const *meta = NULL;
-        rc = KDatabaseOpenMetadataRead(<#const struct KDatabase *self#>, <#const KMetadata **meta#>)
-    }
-    return rc;
+    return -1;
 }
 
 LIB_EXPORT rc_t CC VDBManagerVPathContents(const VDBManager * self
-                                           , KDBContents const **presult
+                                           , VDBContents const **presult
                                            , int levelOfDetail
                                            , const char *path, va_list args )
 {
     rc_t rc = 0;
+    KDBContents const *contents = NULL;
     
     if (self == NULL)
         return RC(rcVDB, rcPath, rcAccessing, rcSelf, rcNull);
 
-    rc = KDBManagerVPathContents(self->kmgr, presult, levelOfDetail, path, args);
+    rc = KDBManagerVPathContents(self->kmgr, &contents, levelOfDetail, path, args);
     if (rc == 0 && levelOfDetail == lod_Full) {
-        KDBContents *result = (KDBContents *)*presult;
-
-        switch (result->dbtype) {
+        switch (contents->dbtype) {
         case kptDatabase:
-            return VDBPathContents_GatherDatabase(self, result);
+            return VDBPathContents_GatherDatabase(self, (VDBContents **)presult, contents);
         case kptTable:
-            return VDBPathContents_GatherTable(self, result);
+            return VDBPathContents_GatherTable(self, (VDBContents **)presult, contents);
+        case kptColumn:
+            break;
         default:
             break;
         }
@@ -936,7 +912,7 @@ LIB_EXPORT rc_t CC VDBManagerVPathContents(const VDBManager * self
 }
 
 LIB_EXPORT rc_t CC VDBManagerPathContents(const VDBManager * self
-                                          , KDBContents const **presult
+                                          , VDBContents const **presult
                                           , int levelOfDetail
                                           , const char *path, ... )
 {
@@ -949,6 +925,42 @@ LIB_EXPORT rc_t CC VDBManagerPathContents(const VDBManager * self
     
     return rc;
 }
+
+static void VDBPathContentsReleaseAll(VDBContents const *cself)
+{
+    VDBContents *const self = (VDBContents *)cself;
+    if (self) {
+        VDBPathContentsReleaseAll(self->nextSibling);
+        VDBPathContentsReleaseAll(self->firstChild);
+        
+        switch (self->dbtype) {
+        case kptDatabase:
+            VDatabaseRelease(self->vobj.db);
+            self->vobj.db = NULL;
+            break;
+        case kptTable:
+            VTableRelease(self->vobj.tbl);
+            self->vobj.tbl = NULL;
+            break;
+        default:
+            assert(self->vobj.vp == NULL);
+            break;
+        }
+    }
+}
+
+LIB_EXPORT void CC VDBPathContentsWhack(VDBContents const *self)
+{
+    VDBPathContentsReleaseAll(self);
+    if (self) {
+        VDBPathContentsWhack(self->nextSibling);
+        VDBPathContentsWhack(self->firstChild);
+        
+        free((void *)self);
+    }
+}
+
+/// MARK: Path Contents -- END
 
 static int CC VDBManagerVPathTypeUnreliable ( const VDBManager * self,
     const char *path, va_list args )

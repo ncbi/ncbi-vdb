@@ -435,12 +435,12 @@ KDBRManagerVPathTypeUnreliable ( const KDBManager * self, const char *path, va_l
 }
 
 /// @brief Get Path Contents, from VPath
-static rc_t KDBRManagerPathContentsVP_1(const KDBManager *self, KDBContents const **result, int levelOfDetail, const VPath *vpath, KPathType type, const char *path, va_list args)
+static rc_t KDBRManagerPathContentsVP_1(const KDBManager *self, KDBContents const **result, int levelOfDetail, const VPath *vpath, const char *path, va_list args)
 {
     KDirectory const *dir = NULL;
     rc_t rc = VFSManagerOpenDirectoryReadDecryptUnreliable(self->vfsmgr, &dir, vpath);
     if (rc == 0) {
-        rc = KDBVGetPathContents(result, levelOfDetail, dir, type, path, args);
+        rc = KDBVGetPathContents(result, levelOfDetail, dir, path, args);
         KDirectoryRelease(dir);
     }
     return rc;
@@ -474,16 +474,6 @@ static VPath *makeResolvedVPath(const KDBManager *self, const char *path, va_lis
     return result;
 }
 
-static KPathType VGetPathType(const KDBManager *self, const char *path, va_list args)
-{
-    KPathType result = 0;
-    va_list copy;
-    va_copy(copy, args);
-    result = KDirectoryVPathType(self->wd, path, copy);
-    va_end(copy);
-    return result;
-}
-
 /// @brief Get Path Contents, from va_list, unchecked
 static rc_t KDBRManagerVPathContents_1(const KDBManager *self, KDBContents const **result, int levelOfDetail, const char *path, va_list args)
 {
@@ -491,7 +481,7 @@ static rc_t KDBRManagerVPathContents_1(const KDBManager *self, KDBContents const
     VPath const *const vp = makeResolvedVPath(self, path, args, &rc); ///< NB. makes its own copy of args
 
     if (vp != NULL) {
-        rc = KDBRManagerPathContentsVP_1(self, result, levelOfDetail, vp, VGetPathType(self, path, args), path, args);
+        rc = KDBRManagerPathContentsVP_1(self, result, levelOfDetail, vp, path, args);
         VPathRelease(vp);
     }
     return rc;

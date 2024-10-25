@@ -35,6 +35,10 @@
 #include <klib/defs.h>
 #endif
 
+#ifndef _h_kfs_defs_
+#include <kfs/defs.h>
+#endif
+
 #include <stdarg.h>
 
 #ifdef __cplusplus
@@ -197,17 +201,40 @@ VDB_EXTERN int CC VDBManagerVPathType ( const VDBManager * self,
     const char *path, va_list args );
 #define VDBManagerPathTypeVPath VDBManagerPathTypeVP
 
-typedef struct VDBPathContents VDBPathContents;
+typedef struct VDBContents VDBContents;
+
+struct VDBContents {
+    VDBContents const *firstChild;  ///< owning reference
+    VDBContents const *nextSibling; ///< owning reference
+    VDBContents const *prevSibling;
+    VDBContents const *parent;
+    char const *name;
+    char const *schemaType;
+    union {
+        struct VDatabase const *db;
+        struct VTable const *tbl;
+        void *vp;
+    } vobj;
+    KPathType dbtype;               ///< apparent type from KDB's PoV, like KDBPathType would give
+    KPathType fstype;               ///< from KFS's PoV, like KDirectoryPathType would give
+    int attributes;
+    int levelOfDetail;              ///< Note, LoD affects which attributes are valid.
+};
+
+enum VDBContents_LevelOfDetail {
+    lod_OpenTopLevelContainer,
+    lod_OpenContainers,
+};
 
 LIB_EXPORT rc_t CC VDBManagerVPathContents(const VDBManager * self
-                                           , KDBContents const **presult
+                                           , VDBContents const **presult
                                            , int levelOfDetail
-                                           , const char *path, va_list args )
+                                           , const char *path, va_list args );
 
 LIB_EXPORT rc_t CC VDBManagerPathContents(const VDBManager * self
-                                          , KDBContents const **presult
+                                          , VDBContents const **presult
                                           , int levelOfDetail
-                                          , const char *path, ... )
+                                          , const char *path, ... );
 
 
 /* GetCacheRoot
