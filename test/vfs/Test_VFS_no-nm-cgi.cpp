@@ -27,6 +27,7 @@
 #include <kfg/kfg-priv.h> /* KConfigMakeEmpty */
 #include <klib/debug.h> /* KDbgSetString */
 #include <klib/rc.h> /* SILENT_RC */
+#include <klib/strings.h> /* SDL_CGI */
 #include <ktst/unit_test.hpp> /* TEST_SUITE */
 #include <vfs/manager.h> // VFSManagerRelease
 #include <vfs/manager-priv.h> // VFSManagerMakeLocal
@@ -191,7 +192,7 @@ FIXTURE_TEST_CASE(ServiceWorksWithoutUrlInConfig, Fixture) {
 #ifdef ALL
 FIXTURE_TEST_CASE(ServiceCallsSdlWithSglInConfig, Fixture) {
     REQUIRE_RC(RunService("/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        SDL_CGI));
     REQUIRE_RC(End());
 }
 #endif
@@ -199,7 +200,7 @@ FIXTURE_TEST_CASE(ServiceCallsSdlWithSglInConfig, Fixture) {
 #ifdef ALL
 FIXTURE_TEST_CASE(ServiceCallsCustomSdl, Fixture) {
     REQUIRE_RC(RunService("/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.be-md.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        SDL_CGI));
     REQUIRE_RC(End());
 }
 #endif
@@ -214,12 +215,12 @@ FIXTURE_TEST_CASE(ResolverFailsWithoutUrlInConfig, Fixture) {
 #ifdef ALL
 FIXTURE_TEST_CASE(ResolverSucceedsWithSdlInConfig, Fixture) {
     REQUIRE_RC(ResolverSucceeds("/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        SDL_CGI));
     REQUIRE_RC(End());
 }
 FIXTURE_TEST_CASE(ResolverSucceedsWithCustomSdl, Fixture) {
     REQUIRE_RC(ResolverSucceeds("/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.be-md.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        SDL_CGI));
     REQUIRE_RC(End());
 }
 #endif
