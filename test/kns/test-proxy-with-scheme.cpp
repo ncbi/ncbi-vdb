@@ -61,8 +61,7 @@ TEST_CASE ( test ) {
     REQUIRE_NULL ( kfg );
     REQUIRE_RC ( KConfigMakeEmpty ( & kfg ) );
     REQUIRE_RC ( KConfigWriteString ( kfg,
-                    "/repository/remote/main/SDL.2/resolver-cgi",
-                    "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve" ) );
+                    "/repository/remote/main/SDL.2/resolver-cgi", SDL_CGI));
 
     if ( PROXY != NULL )
         REQUIRE_RC ( KConfigWriteString ( kfg, "/http/proxy/path", PROXY ) );
