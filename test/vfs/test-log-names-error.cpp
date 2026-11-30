@@ -27,6 +27,7 @@
 #include <ktst/unit_test.hpp>
 
 #include <klib/debug.h> /* KDbgSetString */
+#include <klib/strings.h> /* SDL_CGI */
 
 #include <vdb/database.h> /* VDBManagerOpenDBRead */
 #include <vdb/manager.h> /* VDBManagerRelease */
@@ -51,8 +52,7 @@ FIXTURE_TEST_CASE(TestAPI, Fixture) {
     KConfig * kfg = NULL;
     REQUIRE_RC(KConfigMakeLocal(&kfg, NULL));
     REQUIRE_RC(KConfigWriteString(kfg,
-        "/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        "/repository/remote/main/SDL.2/resolver-cgi", SDL_CGI));
 
     VFSManager * vmgr = NULL;
     REQUIRE_RC(VFSManagerMakeLocal(&vmgr, kfg));
@@ -95,8 +95,7 @@ FIXTURE_TEST_CASE(TestDisableInConfig, Fixture) {
     REQUIRE_RC(KConfigWriteString(kfg,
         "/name-resolver/log-names-service-errors", "false"));
     REQUIRE_RC(KConfigWriteString(kfg,
-        "/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        "/repository/remote/main/SDL.2/resolver-cgi", SDL_CGI));
 
     VFSManager * vmgr = NULL;
     REQUIRE_RC(VFSManagerMakeLocal(&vmgr, kfg));
@@ -146,8 +145,7 @@ FIXTURE_TEST_CASE(TestEnableInConfig, Fixture) {
     REQUIRE_RC(KConfigWriteString(kfg,
         "/name-resolver/log-names-service-errors", "true"));
     REQUIRE_RC(KConfigWriteString(kfg,
-        "/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        "/repository/remote/main/SDL.2/resolver-cgi", SDL_CGI));
 
     VFSManager * vmgr = NULL;
     REQUIRE_RC(VFSManagerMakeLocal(&vmgr, kfg));
