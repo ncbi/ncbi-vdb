@@ -30,6 +30,7 @@
 #include <kapp/args.h> // Args
 
 #include <klib/debug.h> /* KDbgSetString */
+#include <klib/strings.h> /* SDL_CGI */
 
 #include <kns/endpoint.h> /* KNSManagerInitDNSEndpoint */
 #include <kns/http.h> /* KNSManagerMakeHttpFile */
@@ -149,7 +150,7 @@ TEST_CASE ( KClientHttpRequestPOSTTest )
 
     KHttpRequest * req = NULL;
     REQUIRE_RC ( KNSManagerMakeClientRequest ( mgr, & req, 0x01000000,
-        NULL, "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve" ) );
+        NULL, SDL_CGI ) );
 
     REQUIRE_RC(KHttpRequestAddPostParam(req, "acc=AAAB01"));
     REQUIRE_RC(KHttpRequestAddPostParam(req, "accept-proto=https"));
