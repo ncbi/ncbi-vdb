@@ -424,8 +424,7 @@ TEST_CASE(Remote_vrAlwaysEnable_vs_not) {
     KConfig * kfg = NULL;
     REQUIRE_RC(KConfigMakeLocal(&kfg, NULL));
     REQUIRE_RC(KConfigWriteString(kfg,
-        "/repository/remote/main/SDL.2/resolver-cgi",
-        "https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve"));
+        "/repository/remote/main/SDL.2/resolver-cgi", SDL_CGI));
 
     VFSManager * vfs = NULL;
     REQUIRE_RC(VFSManagerMakeLocal(&vfs, kfg));
