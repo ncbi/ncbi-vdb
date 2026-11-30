@@ -32,13 +32,18 @@
 
 #include <kns/http.h> /* KClientHttpRequest */
 
+#if defined(USE_GNUTLS)
+#include <gnutls/gnutls.h> /* gnutls_hmac_fast, gnutls_base64_encode2 */
+#include <gnutls/crypto.h>
+#else
 #include <mbedtls/base64.h> /* mbedtls_base64_encode */
 #include <mbedtls/md.h> /* mbedtls_md_hmac */
+#endif
 
 #include "aws-priv.h" /* AWSDoAuthentication */
 #include "cloud-priv.h" /* struct AWS */
 
-/* use mbedtls to generate HMAC_SHA1 */
+/* generate an HMAC_SHA1 (mbedtls or GnuTLS, depending on the build) */
 static rc_t HMAC_SHA1(
     const char *key,
     const char *input,
@@ -46,13 +51,17 @@ static rc_t HMAC_SHA1(
 {
     int ret = 0;
 
-    const mbedtls_md_info_t *md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA1);
-
     size_t keylen = string_measure(key, NULL);
     size_t ilen = string_measure(input, NULL);
 
+#if defined(USE_GNUTLS)
+    ret = gnutls_hmac_fast(GNUTLS_MAC_SHA1, key, keylen, input, ilen, output);
+#else
+    const mbedtls_md_info_t *md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA1);
+
     ret = mbedtls_md_hmac(md_info, (unsigned char *)key, keylen,
         (unsigned char *)input, ilen, output);
+#endif
 
     return ret == 0
         ? 0 : RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
@@ -65,8 +74,6 @@ static rc_t Base64(
 {
     rc_t rc = 0;
 
-    size_t olen = 0;
-
 #if DEBUGGING
     puts("vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv");
     printf("SRC   : ");
@@ -76,17 +83,44 @@ static rc_t Base64(
     puts("");
 #endif
 
+#if defined(USE_GNUTLS)
+    gnutls_datum_t data;
+    gnutls_datum_t result;
+
+    data.data = (unsigned char *)src;
+    data.size = (unsigned int)slen;
+    result.data = NULL;
+    result.size = 0;
+
+    if (gnutls_base64_encode2(&data, &result) != 0)
+        rc = RC(rcCloud, rcUri, rcEncoding, rcString, rcInsufficient);
+    else if (result.size >= dlen)
+        rc = RC(rcCloud, rcUri, rcEncoding, rcString, rcInsufficient);
+    else
+    {
+        memcpy(dst, result.data, result.size);
+        dst[result.size] = 0; /* ensure NUL termination */
+    }
+
+    if (result.data != NULL)
+        gnutls_free(result.data);
+#else
+    size_t olen = 0;
+
     if (mbedtls_base64_encode((unsigned char *)dst, dlen, &olen, src, slen) != 0)
         rc = RC(rcCloud, rcUri, rcEncoding, rcString, rcInsufficient);
+#endif
 
 #if DEBUGGING
-    olen = strlen((char*)dst);
-    printf("DST   : ");
-    for (i = 0; i < olen; ++i)
-        printf("%c", dst[i]);
-    puts("");
-    printf("base64: %s\n", dst);
-    puts("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^");
+    {
+        size_t olen = strlen((char*)dst);
+        printf("DST   : ");
+        for (size_t i = 0; i < olen; ++i)
+            printf("%c", dst[i]);
+        puts("");
+        printf("base64: %s\n", dst);
+        puts("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^");
+    }
 #endif
 
     return rc;

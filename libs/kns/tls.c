@@ -51,9 +51,21 @@ struct KTLSStream;
 #include "stream-priv.h"
 
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 
+#include <sys/types.h>
+
+#if defined(USE_GNUTLS)
+#include <gnutls/gnutls.h>
+#include <gnutls/crypto.h>
+#include <gnutls/abstract.h>
+#include <gnutls/x509.h>
+
+#include <errno.h>
+#include <sys/types.h>
+#else
 /* TODO: check if this if-else-endif is needed */
 #if ! defined ( MBEDTLS_CONFIG_FILE )
 #else
@@ -67,6 +79,7 @@ struct KTLSStream;
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/error.h>
+#endif
 
 #include "../klib/int_checks-priv.h"
 
@@ -127,9 +140,27 @@ static const char ca_crt_ncbi2 [] =
 
 
 /*--------------------------------------------------------------------------
- * mbedtls_strerror
+ * backend_strerror
  */
 
+/* backend-agnostic error message translator (used by the GnuTLS backend) */
+static
+const char * tls_strerror ( int err )
+{
+    static char buffer [ 256 ];
+#if defined(USE_GNUTLS)
+    const char * name = gnutls_strerror_name ( err );
+    if ( name != NULL )
+        return name;
+    snprintf ( buffer, sizeof buffer, "GnuTLS error %d", err );
+    return buffer;
+#else
+    mbedtls_strerror ( err, buffer, sizeof buffer );
+    return buffer;
+#endif
+}
+
+#if ! defined(USE_GNUTLS)
 static
 const char * mbedtls_strerror2 ( int err )
 {
@@ -137,11 +168,44 @@ const char * mbedtls_strerror2 ( int err )
     mbedtls_strerror ( err, buffer, sizeof buffer );
     return buffer;
 }
+#endif
 
 /*--------------------------------------------------------------------------
  * KTLSGlobals
  */
 
+#if defined(USE_GNUTLS)
+static
+void ktls_gnutls_log ( int level, const char * msg )
+{
+    KLogLevel l = klogDebug;
+    switch ( level ) {
+        case 0: /* No debug */
+            l = klogFatal;
+            break;
+        case 1: /* Error */
+            l = klogErr;
+            break;
+        case 2: /* State change */
+            l = klogWarn;
+            break;
+        case 3: /* Informational */
+            l = klogInfo;
+            break;
+        case 4: /* Verbose */
+        default:
+            l = klogDebug;
+            break;
+    }
+
+    if ( msg == NULL )
+        msg = "<missing message>";
+
+    PLOGMSG ( l, ( l, "[$(level)]:$(msg)",
+                         "level=%d,msg=%s",
+                          level, msg ) );
+}
+#else
 static
 void ktls_ssl_dbg_print ( void * obj, int level, const char * file, int line, const char * msg )
 {
@@ -174,10 +238,17 @@ void ktls_ssl_dbg_print ( void * obj, int level, const char * file, int line, co
                          "level=%d,file=%s,line=%d,msg=%s",
                           level, file, line, msg ) );
 }
+#endif
 
 static
 rc_t tlsg_seed_rng ( KTLSGlobals *self )
 {
+#if defined(USE_GNUTLS)
+    /* GnuTLS keeps its own system-seeded random number generator
+       ("gnutls_rnd"); there is no user-provided entropy/DRBG to seed */
+    ( void ) self;
+    return 0;
+#else
     int ret;
     const char *pers = "vdb_tls_client";
     const size_t pers_size = sizeof "vdb_tls_client" - 1;
@@ -200,6 +271,7 @@ rc_t tlsg_seed_rng ( KTLSGlobals *self )
     }
 
     return 0;
+#endif
 }
 
 static
@@ -335,8 +407,18 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
                         /* these guys take a length, so presumably the string is not NUL terminated.
                            yet, the first thing they do is see if the NUL is included in the length! */
                         STATUS ( STAT_GEEK, "Parsing text for node '%s' from CA root certificates\n", cert_name );
+#if defined(USE_GNUTLS)
+                        {
+                            gnutls_datum_t ca;
+                            ca.data = ( unsigned char * ) cert_string -> addr;
+                            ca.size = ( unsigned int ) cert_string -> size;
+                            ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
+                                & ca, GNUTLS_X509_FMT_PEM );
+                        }
+#else
                         ret = mbedtls_x509_crt_parse ( &self -> cacert,
                             ( const unsigned char * ) cert_string -> addr, cert_string -> size + 1 );
+#endif
 
                         StringWhack ( cert_string );
 
@@ -344,10 +426,10 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
                         {
                             rc = RC ( rcKrypto, rcToken, rcInitializing, rcEncryption, rcFailed );
                             PLOGERR ( klogSys, ( klogSys, rc
-                                                 , "mbedtls_x509_crt_parse returned $(ret) ( $(expl) )"
+                                                 , "TLS backend CA parse returned $(ret) ( $(expl) )"
                                                  , "ret=%d,expl=%s"
                                                  , ret
-                                                 , mbedtls_strerror2 ( ret )
+                                                 , tls_strerror ( ret )
                                           ) );
                             break;
                         }
@@ -382,16 +464,21 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
             if ( rc2 == 0 )
             {
                 STATUS ( STAT_GEEK, "Parsing text from CA root certificate file '%S'\n", ca_crt_path );
+#if defined(USE_GNUTLS)
+                ret = gnutls_certificate_set_x509_trust_file ( self -> cred,
+                    ca_crt_path -> addr, GNUTLS_X509_FMT_PEM );
+#else
                 ret = mbedtls_x509_crt_parse_file ( &self -> cacert, ca_crt_path -> addr );
+#endif
                 if ( ret >= 0 )
                     cert_file_loaded = true;
                 else
                 {
                     PLOGMSG ( klogWarn, ( klogWarn
-                                          , "mbedtls_x509_crt_parse_file ( '$(path)' ) returned $(ret) ( $(expl) )"
+                                          , "TLS backend CA parse file ( '$(path)' ) returned $(ret) ( $(expl) )"
                                           , "ret=%d,expl=%s,path=%S"
                                           , ret
-                                          , mbedtls_strerror2 ( ret )
+                                          , tls_strerror ( ret )
                                           , ca_crt_path
                                   ) );
                 }
@@ -405,6 +492,11 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
     if ( ! cert_file_loaded )
     {
 #if WINDOWS
+#if defined(USE_GNUTLS)
+        /* load the trusted root certificates from the system store */
+        if ( gnutls_certificate_set_x509_system_trust(self->cred) > 0 )
+            cert_file_loaded = true;
+#else
         //-------------------------------------------------------------------
         // Pull all the certificates from the ROOT store.
 
@@ -428,6 +520,7 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
             }
             CertCloseStore(hSystemStore, 0);
         }
+#endif
 #else
         const char * root_ca_paths [] =
         {
@@ -458,11 +551,21 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
                 {
                 case kptFile:
                     STATUS ( STAT_GEEK, "Parsing text from CA root certificate file '%s'\n", path);
+#if defined(USE_GNUTLS)
+                    ret = gnutls_certificate_set_x509_trust_file ( self -> cred,
+                        path, GNUTLS_X509_FMT_PEM );
+#else
                     ret = mbedtls_x509_crt_parse_file ( &self -> cacert, path );
+#endif
                     break;
                 case kptDir:
                     STATUS ( STAT_GEEK, "Parsing text from CA root certificate directory '%s'\n", path );
+#if defined(USE_GNUTLS)
+                    ret = gnutls_certificate_set_x509_trust_dir ( self -> cred,
+                        path, GNUTLS_X509_FMT_PEM );
+#else
                     ret = mbedtls_x509_crt_parse_path ( &self -> cacert, path );
+#endif
                     break;
                 }
 
@@ -477,25 +580,45 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
     if ( num_certs == 0 )
     {
         STATUS ( STAT_QA, "Parsing text for default CA root certificates\n" );
+#if defined(USE_GNUTLS)
+        {
+            gnutls_datum_t ca1;
+            ca1.data = ( unsigned char * ) ca_crt_ncbi1;
+            ca1.size = ( unsigned int ) ( sizeof ca_crt_ncbi1 - 1 );
+            ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
+                & ca1, GNUTLS_X509_FMT_PEM );
+        }
+#else
         ret = mbedtls_x509_crt_parse ( &self -> cacert,
             ( const unsigned char * ) ca_crt_ncbi1, sizeof ca_crt_ncbi1 );
+#endif
 
         if ( ret < 0 )
         {
             rc = RC ( rcKrypto, rcToken, rcInitializing, rcEncryption, rcFailed );
             PLOGERR ( klogSys, ( klogSys, rc
-                                 , "mbedtls_x509_crt_parse returned $(ret) ( $(expl) )"
+                                 , "TLS backend CA parse returned $(ret) ( $(expl) )"
                                  , "ret=%d,expl=%s"
                                  , ret
-                                 , mbedtls_strerror2 ( ret )
+                                 , tls_strerror ( ret )
                           ) );
         }
         else
         {
             num_certs = 1;
 
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t ca2;
+                ca2.data = ( unsigned char * ) ca_crt_ncbi2;
+                ca2.size = ( unsigned int ) ( sizeof ca_crt_ncbi2 - 1 );
+                ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
+                    & ca2, GNUTLS_X509_FMT_PEM );
+            }
+#else
             ret = mbedtls_x509_crt_parse ( &self -> cacert,
                 ( const unsigned char * ) ca_crt_ncbi2, sizeof ca_crt_ncbi2 );
+#endif
 
             if ( ret >= 0 )
                 ++ num_certs;
@@ -503,10 +626,10 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
             {
                 rc = RC ( rcKrypto, rcToken, rcInitializing, rcEncryption, rcFailed );
                 PLOGERR ( klogSys, ( klogSys, rc
-                                     , "mbedtls_x509_crt_parse returned $(ret) ( $(expl) )"
+                                     , "TLS backend CA parse returned $(ret) ( $(expl) )"
                                      , "ret=%d,expl=%s"
                                      , ret
-                                     , mbedtls_strerror2 ( ret )
+                                     , tls_strerror ( ret )
                               ) );
             }
         }
@@ -515,6 +638,7 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
     return num_certs == 0 ? rc : 0;
 }
 
+#if ! defined(USE_GNUTLS)
 static int
 my_verify(void *data, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
 {
@@ -546,13 +670,23 @@ my_verify(void *data, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
 
     return 0;
 }
+#endif
 
 static
 rc_t tlsg_setup ( KTLSGlobals * self, uint64_t log )
 {
-    int ret;
-
     STATUS ( STAT_QA, "Configuring SSl defaults\n" );
+
+#if defined(USE_GNUTLS)
+    ( void ) log;
+    /* certificate trust anchors were accumulated in "tlsg_init_certs";
+       with GnuTLS there is no per-connection configuration to do here:
+       the credentials handle carries the CA store and client key/cert */
+    self -> safe_to_modify_ssl_config = true;
+
+    return 0;
+#else
+    int ret;
 
     ret = mbedtls_ssl_config_defaults ( &self -> config,
                                         MBEDTLS_SSL_IS_CLIENT,
@@ -592,6 +726,7 @@ rc_t tlsg_setup ( KTLSGlobals * self, uint64_t log )
         log > 1 ? (void*)1 : 0);
 
     return 0;
+#endif
 }
 
 /* threshold
@@ -648,7 +783,13 @@ static int set_threshold ( const KConfig * kfg ) {
     }
 
     if ( set )
+    {
+#if defined(USE_GNUTLS)
+        gnutls_global_set_log_level ( ( int ) threshold );
+#else
         mbedtls_debug_set_threshold ( ( int ) threshold );
+#endif
+    }
 
     return ( int ) threshold;
 }
@@ -663,6 +804,23 @@ rc_t KTLSGlobalsInit ( KTLSGlobals * tlsg,
     assert ( tlsg != NULL );
     assert ( kfg != NULL );
 
+#if defined(USE_GNUTLS)
+    {
+        int ret = gnutls_certificate_allocate_credentials ( &tlsg -> cred );
+        if ( ret < 0 )
+        {
+            tlsg -> cred = NULL;
+            rc_t r2 = RC ( rcKrypto, rcToken, rcInitializing, rcEncryption, rcFailed );
+            PLOGERR ( klogSys, ( klogSys, r2
+                                 , "gnutls_certificate_allocate_credentials returned $(ret) ( $(expl) )"
+                                 , "ret=%d,expl=%s"
+                                 , ret
+                                 , tls_strerror ( ret )
+                          ) );
+            return r2;
+        }
+    }
+#else
     mbedtls_x509_crt_init ( &tlsg -> cacert );
     mbedtls_ctr_drbg_init ( &tlsg -> ctr_drbg );
     mbedtls_entropy_init ( &tlsg -> entropy );
@@ -673,13 +831,20 @@ rc_t KTLSGlobalsInit ( KTLSGlobals * tlsg,
 
     if ( set_threshold ( kfg ) > 0 )
         mbedtls_ssl_conf_dbg ( &tlsg -> config, ktls_ssl_dbg_print, tlsg );
+#endif
 
     rc = tlsg_seed_rng ( tlsg );
     if ( rc == 0 )
     {
         rc = tlsg_init_certs ( tlsg, kfg );
         if ( rc == 0 )
+        {
+#if defined(USE_GNUTLS)
+            if ( set_threshold ( kfg ) > 0 )
+                gnutls_global_set_log_function ( ktls_gnutls_log );
+#endif
             rc = tlsg_setup ( tlsg, log );
+        }
     }
 
     return rc;
@@ -691,12 +856,17 @@ void KTLSGlobalsWhack ( KTLSGlobals * self )
 {
     assert ( self != NULL );
 
+#if defined(USE_GNUTLS)
+    if ( self -> cred != NULL )
+        gnutls_certificate_free_credentials ( self -> cred );
+#else
     mbedtls_ssl_config_free ( &self -> config );
     mbedtls_entropy_free ( &self -> entropy );
     mbedtls_ctr_drbg_free ( &self -> ctr_drbg );
     mbedtls_x509_crt_free ( &self -> cacert );
     mbedtls_x509_crt_free ( &self -> clicert );
     mbedtls_pk_free ( &self -> pkey );
+#endif
 
     memset ( self, 0, sizeof * self );
 }
@@ -714,6 +884,13 @@ LIB_EXPORT rc_t CC KNSManagerSetAllowAllCerts ( KNSManager *self, bool allow_all
     {
 #if IGNORE_ALL_CERTS_ALLOWED
         self -> tlsg . allow_all_certs = allow_all_certs;
+#if defined(USE_GNUTLS)
+            /*
+             *  With GnuTLS, certificate verification is configured per
+             *  session (see "ktls_ssl_setup"); the updated flag will be
+             *  reflected at the next handshake.
+             */
+#else
             /*
              *  We are acting from supposition that at some particular
              *  moments there should be called initlialisation of
@@ -729,6 +906,7 @@ LIB_EXPORT rc_t CC KNSManagerSetAllowAllCerts ( KNSManager *self, bool allow_all
                                 )
                             );
         }
+#endif
 #endif
     }
     return rc;
@@ -773,8 +951,14 @@ struct KTLSStream
     /* optional timeout */
     struct timeout_t * tm;
 
+#if defined(USE_GNUTLS)
+    /* GnuTLS session and peer hostname (for TLS diagnostics) */
+    gnutls_session_t session;
+    char * sni_host;
+#else
     /* mbed library specific data */
     mbedtls_ssl_context ssl;
+#endif
 
     /* error returned from ciphertext stream */
     rc_t rd_rc;
@@ -785,8 +969,18 @@ static
 void KTLSStreamDestroy ( KTLSStream *self )
 {
     /* tear down all of the stuff created during Make */
+#if defined(USE_GNUTLS)
+    gnutls_bye ( self -> session, GNUTLS_SHUT_WR ); /* close connection - this might need to be elsewhere */
+    gnutls_deinit ( self -> session );
+    if ( self -> sni_host != NULL )
+    {
+        free ( self -> sni_host );
+        self -> sni_host = NULL;
+    }
+#else
     mbedtls_ssl_close_notify( &self -> ssl ); /* close connection - this might need to be elsewhere */
     mbedtls_ssl_free ( &self -> ssl );
+#endif
 
     /* release the ciphertext object */
     KStreamRelease ( self -> ciphertext );
@@ -857,7 +1051,11 @@ rc_t CC KTLSStreamRead ( const KTLSStream * cself,
         static int e = 0;
 
         /* read through TLS library */
+#if defined(USE_GNUTLS)
+        ret = gnutls_record_recv( self -> session, buffer, bsize );
+#else
         ret = mbedtls_ssl_read( &self -> ssl, buffer, bsize );
+#endif
 
         if (!inited) { /* simulate mbedtls read timeout */
 #ifdef WINDOWS
@@ -906,10 +1104,14 @@ rc_t CC KTLSStreamRead ( const KTLSStream * cself,
             rc = self -> rd_rc;
             if (self->mgr->logTlsErrors)
               PLOGERR ( klogSys, ( klogSys, rc
+#if defined(USE_GNUTLS)
+                                 , "gnutls_record_recv returned $(ret) ( $(expl) )"
+#else
                                  , "mbedtls_ssl_read returned $(ret) ( $(expl) )"
+#endif
                                  , "ret=%d,expl=%s"
                                  , ret
-                                 , mbedtls_strerror2 ( ret )
+                                 , tls_strerror ( ret )
                           ) );
 
             ret = 0;
@@ -918,6 +1120,16 @@ rc_t CC KTLSStreamRead ( const KTLSStream * cself,
         }
 
         /* this is a TLS error */
+#if defined(USE_GNUTLS)
+        if ( ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED )
+            continue; /* TBD - allow the app to check signals */
+
+        /* a zero return means the peer cleanly closed the connection */
+        if ( ret == 0 )
+            break;
+
+        rc = RC ( rcNS, rcSocket, rcReading, rcError, rcUnexpected );
+#else
         switch ( ret )
         {
             /* The ret is anything other than the following 3, then the ssl context becomes
@@ -958,6 +1170,7 @@ rc_t CC KTLSStreamRead ( const KTLSStream * cself,
         default:
             rc = RC ( rcNS, rcSocket, rcReading, rcError, rcUnexpected );
         }
+#endif
 
         /* invalidate the stream for any further use */
         KTLSStreamDestroy ( self );
@@ -998,7 +1211,11 @@ rc_t CC KTLSStreamWrite ( KTLSStream * self,
         *  We expect to be called through KStreamWriteAll that will
         *  avoid the issue above.
         */
+#if defined(USE_GNUTLS)
+        ret = gnutls_record_send ( self -> session, buffer, size );
+#else
         ret = mbedtls_ssl_write ( &self -> ssl, buffer, size );
+#endif
 
         /* no error */
         if ( ret >= 0 )
@@ -1012,10 +1229,14 @@ rc_t CC KTLSStreamWrite ( KTLSStream * self,
         {
             rc = self -> wr_rc;
             PLOGERR ( klogSys, ( klogSys, rc
+#if defined(USE_GNUTLS)
+                                 , "gnutls_record_send returned $(ret) ( $(expl) )"
+#else
                                  , "mbedtls_ssl_write returned $(ret) ( $(expl) )"
+#endif
                                  , "ret=%d,expl=%s"
                                  , ret
-                                 , mbedtls_strerror2 ( ret )
+                                 , tls_strerror ( ret )
                           ) );
             ret = 0;
             self -> wr_rc = 0;
@@ -1023,6 +1244,11 @@ rc_t CC KTLSStreamWrite ( KTLSStream * self,
         }
 
         /* this is a TLS error */
+#if defined(USE_GNUTLS)
+        if ( ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED )
+            continue;
+        rc = RC ( rcNS, rcSocket, rcWriting, rcError, rcUnknown );
+#else
         switch ( ret )
         {
         case MBEDTLS_ERR_SSL_WANT_READ:
@@ -1035,6 +1261,7 @@ rc_t CC KTLSStreamWrite ( KTLSStream * self,
             rc = RC ( rcNS, rcSocket, rcWriting, rcError, rcUnknown );
             break;
         }
+#endif
 
         ret = 0;
         break;
@@ -1083,6 +1310,86 @@ static KStream_vt_v1 vtKTLSStream =
     KTLSStreamTimedWrite
 };
 
+#if defined(USE_GNUTLS)
+/* GnuTLS network push callback.
+   returns the number of bytes written, or -1 (with a meaningful errno) */
+static
+ssize_t CC ktls_net_send ( void *ctx, const void *buf, size_t len )
+{
+    KTLSStream * self = ctx;
+
+    size_t num_writ;
+
+    if ( self -> tm != NULL )
+        self -> wr_rc = KStreamTimedWriteAll ( self -> ciphertext, buf, len, & num_writ, self -> tm );
+    else
+        self -> wr_rc = KStreamWriteAll ( self -> ciphertext, buf, len, & num_writ );
+
+    if ( self -> wr_rc != 0 )
+    {
+        switch ( GetRCObject ( self -> wr_rc ) )
+        {
+        case rcConnection: /* EPIPE && ECONNRESET */
+            if ( GetRCState ( self -> wr_rc ) == rcCanceled ||
+                 GetRCState ( self -> wr_rc ) == rcInterrupted )
+            {
+                errno = ECONNRESET;
+                return -1;
+            }
+            /* fall through - a non-fatal connection issue means retry */
+        case rcTransfer: /* EINTR */
+            errno = EAGAIN;
+            return -1;
+        default:
+            errno = EIO;
+            return -1;
+        }
+    }
+
+    return ( ssize_t ) num_writ;
+}
+
+/* GnuTLS network pull callback.
+   returns the number of bytes received, or -1 (with a meaningful errno) */
+static
+ssize_t CC ktls_net_recv ( void *ctx, void *buf, size_t len )
+{
+    size_t num_read;
+    KTLSStream * self = ctx;
+
+    if ( self -> tm != NULL )
+        self -> rd_rc = KStreamTimedRead ( self -> ciphertext, buf, len, & num_read, self -> tm );
+    else
+        self -> rd_rc = KStreamRead ( self -> ciphertext, buf, len, & num_read );
+
+    if ( self -> rd_rc != 0 )
+    {
+        /* TBD - discover if the read timed out - possibly map to EAGAIN */
+        switch ( ( int ) GetRCObject ( self -> rd_rc ) )
+        {
+        case rcData:
+            errno = EAGAIN;
+            return -1;
+        case rcConnection: /* EPIPE && ECONNRESET */
+            if ( GetRCState ( self -> rd_rc ) == rcCanceled ||
+                 GetRCState ( self -> rd_rc ) == rcInterrupted )
+            {
+                errno = ECONNRESET;
+                return -1;
+            }
+            /* fall through - a non-fatal connection issue means retry */
+        case rcTransfer: /* EINTR */
+            errno = EAGAIN;
+            return -1;
+        default:
+            errno = EIO;
+            return -1;
+        }
+    }
+
+    return ( ssize_t ) num_read;
+}
+#else
 static
 int CC ktls_net_send ( void *ctx, const unsigned char *buf, size_t len )
 {
@@ -1145,6 +1452,7 @@ int CC ktls_net_recv ( void *ctx, unsigned char *buf, size_t len )
 
     return ( int ) num_read;
 }
+#endif
 
 rc_t KTLSGlobalsSetupOwnCert(KTLSGlobals * tlsg,
     const char * own_cert, const char * pk_key)
@@ -1154,10 +1462,38 @@ rc_t KTLSGlobalsSetupOwnCert(KTLSGlobals * tlsg,
 
     assert(tlsg);
 
-    /* only the first call to mbedtls_ssl_conf_own_cert has any effect */
+    /* only the first setup call has any effect */
     if (tlsg->clicert_was_set || own_cert == NULL || pk_key == NULL)
         return 0;
 
+#if defined(USE_GNUTLS)
+    {
+        gnutls_datum_t cert_datum, key_datum;
+
+        cert_datum.data = (unsigned char *)own_cert;
+        cert_datum.size = (unsigned int)string_measure(own_cert, NULL);
+        key_datum.data = (unsigned char *)pk_key;
+        key_datum.size = (unsigned int)string_measure(pk_key, NULL);
+
+        ret = gnutls_certificate_set_x509_key_mem(tlsg->cred,
+            &cert_datum, &key_datum, GNUTLS_X509_FMT_PEM);
+        if (ret < 0) {
+            rc = RC(rcKrypto, rcToken, rcInitializing, rcEncryption, rcFailed);
+            PLOGERR(klogSys, (klogSys, rc
+                , "gnutls_certificate_set_x509_key_mem returned $(ret) ( $(expl) )"
+                , "ret=%d,expl=%s"
+                , ret
+                , tls_strerror(ret)
+                ));
+        }
+        else {
+            STATUS(STAT_QA, "Setting client certificate (GnuTLS)");
+            tlsg->clicert_was_set = true;
+        }
+    }
+
+    return rc;
+#else
     ret = mbedtls_x509_crt_parse(&tlsg->clicert,
         (const unsigned char *)own_cert,
         string_measure(own_cert, NULL) + 1);
@@ -1211,6 +1547,7 @@ rc_t KTLSGlobalsSetupOwnCert(KTLSGlobals * tlsg,
     }
 
     return rc;
+#endif
 }
 
 static
@@ -1225,6 +1562,35 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
     assert ( self -> mgr != NULL );
     tlsg = & self -> mgr -> tlsg;
 
+#if defined(USE_GNUTLS)
+    /* create a fresh client session; credentials carry the CA store
+       (and possible client certificate) from the manager */
+    ret = gnutls_init( &self -> session, GNUTLS_CLIENT );
+    if ( ret != 0 )
+    {
+        rc_t rc = RC ( rcKrypto, rcSocket, rcFormatting, rcEncryption, rcFailed );
+        PLOGERR ( klogSys, ( klogSys, rc
+                             , "gnutls_init returned $(ret) ( $(expl) )"
+                             , "ret=%d,expl=%s"
+                             , ret
+                             , tls_strerror ( ret )
+                      ) );
+        return rc;
+    }
+
+    ret = gnutls_credentials_set( self -> session, GNUTLS_CRD_CERTIFICATE, tlsg -> cred );
+    if ( ret != 0 )
+    {
+        rc_t rc = RC ( rcKrypto, rcSocket, rcFormatting, rcEncryption, rcFailed );
+        PLOGERR ( klogSys, ( klogSys, rc
+                             , "gnutls_credentials_set returned $(ret) ( $(expl) )"
+                             , "ret=%d,expl=%s"
+                             , ret
+                             , tls_strerror ( ret )
+                      ) );
+        return rc;
+    }
+#else
     ret = mbedtls_ssl_setup( &self -> ssl, &tlsg -> config );
     if ( ret != 0 )
     {
@@ -1237,6 +1603,7 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
                       ) );
         return rc;
     }
+#endif
 
     /* HEURISTIC - no memory pages will be less than 4K in size.
        we can safely test for a NUL byte at the end of the address
@@ -1266,6 +1633,42 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
             return rc;
     }
 
+#if defined(USE_GNUTLS)
+    /* advertise the host name via SNI */
+    ret = gnutls_server_name_set( self -> session, GNUTLS_NAME_DNS,
+        hostz -> addr, ( unsigned int ) hostz -> size );
+
+    if ( ret != 0 )
+    {
+        rc_t rc = RC ( rcKrypto, rcSocket, rcFormatting, rcEncryption, rcFailed );
+        PLOGERR ( klogSys, ( klogSys, rc
+                             , "gnutls_server_name_set returned $(ret) ( $(expl) )"
+                             , "ret=%d,expl=%s"
+                             , ret
+                             , tls_strerror ( ret )
+                      ) );
+        if ( hostz != host )
+            StringWhack ( hostz );
+        return rc;
+    }
+
+    /* remember the peer name, e.g. for TLS diagnostics */
+    self -> sni_host = string_dup ( hostz -> addr, hostz -> size );
+
+    /* verify the certificate chain & hostname, unless told not to */
+    if ( ! tlsg -> allow_all_certs )
+        gnutls_session_set_verify_cert( self -> session, hostz -> addr, 0 );
+
+    if ( hostz != host )
+        StringWhack ( hostz );
+
+    /* wire the GnuTLS session to the underlying ciphertext stream */
+    gnutls_transport_set_ptr( self -> session, ( void * ) self );
+    gnutls_transport_set_pull_function( self -> session, ktls_net_recv );
+    gnutls_transport_set_push_function( self -> session, ktls_net_send );
+
+    return 0;
+#else
     ret = mbedtls_ssl_set_hostname( &self -> ssl, hostz -> addr );
 
     if ( hostz != host )
@@ -1287,6 +1690,7 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
     mbedtls_ssl_set_bio( &self -> ssl, ( void * ) self, ktls_net_send, ktls_net_recv, NULL );
 
     return 0;
+#endif
 }
 
 static
@@ -1302,7 +1706,11 @@ rc_t ktls_handshake ( KTLSStream *self )
 
     assert(self && self->mgr);
 
+#if defined(USE_GNUTLS)
+    ret = gnutls_handshake( self -> session );
+#else
     ret = mbedtls_ssl_handshake( &self -> ssl );
+#endif
 
     if (!inited) { /* simulate mbedtls handshake timeout */
 #ifdef WINDOWS
@@ -1340,6 +1748,52 @@ rc_t ktls_handshake ( KTLSStream *self )
 
     for ( int i = 0; ret != 0; )
     {
+#if defined(USE_GNUTLS)
+        if ( ret != GNUTLS_E_AGAIN && ret != GNUTLS_E_INTERRUPTED )
+        {
+            rc_t rc;
+
+            /* either we're forcing all certificates to be validated,
+               or the error is something other than a "try again" */
+            rc = RC ( rcKrypto, rcSocket, rcOpening, rcConnection, rcFailed );
+
+            if (self->mgr->logTlsErrors)
+              PLOGERR ( klogSys, ( klogSys, rc
+                                 , "gnutls_handshake returned $(ret) ( $(expl) )"
+                                 , "ret=%d,expl=%s"
+                                 , ret
+                                 , tls_strerror ( ret )
+                          ) );
+
+            if ( ret == GNUTLS_E_CERTIFICATE_VERIFICATION_ERROR )
+            {
+                unsigned int status = gnutls_session_get_verify_cert_status( self -> session );
+                gnutls_datum_t out;
+                out.data = NULL;
+                out.size = 0;
+                if ( gnutls_certificate_verification_status_print( status,
+                        GNUTLS_CRT_X509, &out, 0 ) >= 0 )
+                {
+                    PLOGMSG ( klogSys, ( klogSys
+                        , "certificate verification failed for '$(host)': $(info)"
+                        , "host=%s,info=%.*s"
+                        , self -> sni_host != NULL ? self -> sni_host : "<unknown>"
+                        , ( int ) out.size
+                        , ( const char * ) out.data
+                    ) );
+                    gnutls_free( out.data );
+                }
+            }
+
+            return rc;
+        }
+        ret = gnutls_handshake( self -> session );
+        if ( ret == GNUTLS_E_AGAIN && i++ > 99 ) {
+            // possible infinite loop on Mac and Bsd
+            //LOGERR(klogInt, 0, "ret== GNUTLS_E_AGAIN");
+            return RC(rcKrypto, rcSocket, rcOpening, rcConnection, rcFailed);
+        }
+#else
         if ( ret != MBEDTLS_ERR_SSL_WANT_READ &&
              ret != MBEDTLS_ERR_SSL_WANT_WRITE )
         {
@@ -1396,6 +1850,7 @@ rc_t ktls_handshake ( KTLSStream *self )
             //LOGERR(klogInt, 0, "ret== MBEDTLS_ERR_SSL_WANT_WRITE");
             return RC(rcKrypto, rcSocket, rcOpening, rcConnection, rcFailed);
         }
+#endif
     }
 
     return 0;
@@ -1431,7 +1886,12 @@ rc_t KTLSStreamMake ( KTLSStream ** objp, const KNSManager * mgr, const KSocket 
                     obj -> mgr = mgr;
 
                     STATUS ( STAT_PRG, "%s - initializing tls wrapper\n", __func__ );
+#if defined(USE_GNUTLS)
+                    obj -> session = NULL;
+                    obj -> sni_host = NULL;
+#else
                     mbedtls_ssl_init ( & obj -> ssl );
+#endif
 
                     * objp = obj;
                     return 0;
@@ -1573,6 +2033,30 @@ LIB_EXPORT rc_t CC KTLSStreamVerifyCACert ( const KTLSStream * self )
        rc = RC ( rcKrypto, rcToken, rcValidating, rcSelf, rcNull );
    else if ( ! self -> mgr -> tlsg . allow_all_certs )
    {
+#if defined(USE_GNUTLS)
+       unsigned int status = gnutls_session_get_verify_cert_status( self -> session );
+       if ( status != 0 )
+       {
+           gnutls_datum_t out;
+           rc_t rc2 = RC ( rcKrypto, rcToken, rcValidating, rcEncryption, rcFailed );
+
+           out.data = NULL;
+           out.size = 0;
+           if ( gnutls_certificate_verification_status_print( status,
+                   GNUTLS_CRT_X509, &out, 0 ) >= 0 )
+           {
+               PLOGERR ( klogSys, ( klogSys, rc2
+                                    , "TLS certificate verification status $(flags) ( $(info) )"
+                                    , "flags=0x%X,info=%.*s"
+                                    , status
+                                    , ( int ) out.size
+                                    , ( const char * ) out.data
+                            ) );
+               gnutls_free( out.data );
+           }
+           return rc2;
+       }
+#else
        uint32_t flags = mbedtls_ssl_get_verify_result( &self -> ssl );
        if ( flags != 0 )
        {
@@ -1589,6 +2073,7 @@ LIB_EXPORT rc_t CC KTLSStreamVerifyCACert ( const KTLSStream * self )
                          ) );
            return rc2;
        }
+#endif
    }
 
    return rc;

@@ -56,10 +56,16 @@ struct GCP;
 
 #include <kproc/procmgr.h>
 
+#if defined(USE_GNUTLS)
+#include <gnutls/gnutls.h>
+#include <gnutls/crypto.h>
+#include <gnutls/abstract.h>
+#else
 #include <mbedtls/md.h> /* mbedtls_md_hmac */
 #include <mbedtls/pk.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
+#endif
 
 #include <assert.h>
 
@@ -237,9 +243,8 @@ rc_t GetPID(uint32_t * pid)
     return rc;
 }
 
-/* use mbedtls to sign using RSA SHA-256 algorithm
-(also known as RSASSA-PKCS1-V1_5-SIGN with the SHA-256 hash function)
-*/
+/* use the configured crypto library (mbedtls or GnuTLS) to sign using RSA
+SHA-256 algorithm (also known as RSASSA-PKCS1-V1_5-SIGN with the SHA-256 hash function) */
 rc_t
 Sign_RSA_SHA256(
 const char * key_PEM,
@@ -249,6 +254,103 @@ const String ** output)
     rc_t rc = 0;
     int ret;
 
+#if defined(USE_GNUTLS)
+    /* 0. initialize the private key (TODO: do only once, attach data to the GCP object) */
+    gnutls_privkey_t signer = NULL;
+    gnutls_datum_t key_data;
+    gnutls_datum_t hash_data;
+    gnutls_datum_t sig_data;
+    unsigned char checksum[512 / 8];
+    String * out = NULL;
+
+    key_data.data = (unsigned char *)key_PEM;
+    key_data.size = (unsigned int)string_measure(key_PEM, NULL);
+
+    ret = gnutls_privkey_init(&signer);
+    if (ret < 0)
+    {
+        TRACE("gnutls_privkey_init = -%#.4X\n", -ret);
+        return RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+    }
+
+    /* 1. parse key_PEM */
+    ret = gnutls_privkey_import_x509_raw(signer, &key_data,
+        GNUTLS_X509_FMT_PEM, NULL, 0);
+    if (ret < 0)
+    {
+        TRACE("gnutls_privkey_import_x509_raw = -%#.4X\n", -ret);
+        gnutls_privkey_deinit(signer);
+        return RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+    }
+
+    /* 2. generate the checksum */
+    ret = gnutls_hash_fast(GNUTLS_DIG_SHA256, input,
+        string_measure(input, NULL), checksum);
+    if (ret < 0)
+    {
+        TRACE("gnutls_hash_fast = -%#.4X\n", -ret);
+        rc = RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+    }
+
+    /* 3. compute the signature */
+    if (rc == 0)
+    {
+        hash_data.data = checksum;
+        hash_data.size = (unsigned int)sizeof checksum;
+        sig_data.data = NULL;
+        sig_data.size = 0;
+
+        ret = gnutls_privkey_sign_hash(signer, GNUTLS_DIG_SHA256, 0,
+            &hash_data, &sig_data);
+        if (ret < 0)
+        {
+            TRACE("gnutls_privkey_sign_hash = -%#.4X\n", -ret);
+            rc = RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+        }
+        else
+        {
+#ifdef _DEBUGGING
+            /* 4. verify the signature */
+            gnutls_pubkey_t pub = NULL;
+            if (gnutls_pubkey_init(&pub) == 0)
+            {
+                if (gnutls_pubkey_import(pub, &key_data, GNUTLS_X509_FMT_PEM) == 0)
+                {
+                    ret = gnutls_pubkey_verify_hash2(pub,
+                        GNUTLS_SIGN_RSA_SHA256, 0, &hash_data, &sig_data);
+                    if (ret < 0)
+                    {
+                        TRACE("gnutls_pubkey_verify_hash2 = -%#.4X\n", -ret);
+                        rc = RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+                    }
+                }
+                gnutls_pubkey_deinit(pub);
+            }
+#endif
+            if (rc == 0)
+            {
+                out = malloc(sizeof(String) + (uint32_t)sig_data.size);
+                if (out != NULL)
+                {
+                    StringInit(out, (char*)out + sizeof(String),
+                        (size_t)sig_data.size, (uint32_t)sig_data.size);
+                    memcpy((char*)out->addr, sig_data.data, sig_data.size);
+                    *output = out;
+                }
+                else
+                {
+                    rc = RC(rcCloud, rcUri, rcInitializing, rcMemory, rcExhausted);
+                }
+            }
+
+            gnutls_free(sig_data.data);
+        }
+    }
+
+    gnutls_privkey_deinit(signer);
+
+    return rc;
+#else
     /* 0. Initialize (TODO: do only once, attach data to the GCP object) */
     mbedtls_entropy_context ent_ctx;
     mbedtls_ctr_drbg_context ctr_drbg;
@@ -385,6 +487,7 @@ const String ** output)
     mbedtls_ctr_drbg_free(&ctr_drbg);
 
     return rc;
+#endif
 }
 
 static

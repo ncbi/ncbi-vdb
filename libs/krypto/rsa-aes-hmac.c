@@ -33,15 +33,30 @@
 #include <klib/status.h>
 #include <klib/data-buffer.h>
 
+#if defined(USE_GNUTLS)
+#include <gnutls/gnutls.h>
+#include <gnutls/crypto.h>
+#include <gnutls/abstract.h>
+#else
 #include <mbedtls/pk.h>
 #include <mbedtls/aes.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/error.h>
+#endif
 
 #define AES_KEY_BITS 256
 #define AES_BLOCK_BYTES 16
 #define SHA_256_BITS 256
+
+/* maximum size (in bytes) of an RSA encrypted datum.
+   the fixed value covers the largest RSA modulus (4096 bits) we support;
+   mbedtls exposes it as MBEDTLS_MPI_MAX_SIZE */
+#if defined(USE_GNUTLS)
+#define RSA_MAX_BYTES 512
+#else
+#define RSA_MAX_BYTES MBEDTLS_MPI_MAX_SIZE
+#endif
 
 static
 size_t aes_block_trunc ( size_t s )
@@ -142,6 +157,12 @@ rc_t handle_mbedtls_return ( const char * func_desc, int ret )
 typedef struct EncryptStuff EncryptStuff;
 struct EncryptStuff
 {
+#if defined(USE_GNUTLS)
+    gnutls_pubkey_t pek;
+    gnutls_cipher_hd_t aes;
+    uint32_t state;
+    unsigned char sk [ AES_KEY_BITS / 8 ];
+#else
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
     mbedtls_pk_context pek;
@@ -149,6 +170,7 @@ struct EncryptStuff
     mbedtls_aes_context aes;
     uint32_t state;
     unsigned char sk [ AES_KEY_BITS / 8 ];
+#endif
 };
 
 enum
@@ -178,18 +200,39 @@ void EncryptStuffWhack ( EncryptStuff * s )
     switch ( s -> state )
     {
     case es_aes:
+#if defined(USE_GNUTLS)
+        gnutls_cipher_deinit ( s -> aes );
+#else
         mbedtls_aes_free ( & s -> aes );
+        /* fall through */
+#endif
     case es_md:
+#if defined(USE_GNUTLS)
+        /* no persistent MD context in the GnuTLS backend */
+#else
         mbedtls_md_free ( & s -> md );
+        /* fall through */
+#endif
     case es_aes_key:
         memset ( s -> sk, 0, sizeof s -> sk );
+        /* fall through */
     case es_pek:
+#if defined(USE_GNUTLS)
+        gnutls_pubkey_deinit ( s -> pek );
+#else
         mbedtls_pk_free ( & s -> pek );
+        /* fall through */
+#endif
     case es_ctr_drbg:
+#if defined(USE_GNUTLS)
+        break;
+#else
         mbedtls_ctr_drbg_free ( & s -> ctr_drbg );
+        /* fall through */
     case es_entropy:
         mbedtls_entropy_free ( & s -> entropy );
         break;
+#endif
     }
 }
 
@@ -208,22 +251,48 @@ rc_t EncryptStuffAdvance ( EncryptStuff * s, uint32_t state )
     switch ( state )
     {
     case es_entropy:
+#if defined(USE_GNUTLS)
+        /* GnuTLS uses the system-seeded RNG ("gnutls_rnd"); no explicit context */
+#else
         mbedtls_entropy_init ( & s -> entropy );
+#endif
         break;
     case es_ctr_drbg:
+#if defined(USE_GNUTLS)
+        /* no-op */
+#else
         mbedtls_ctr_drbg_init ( & s -> ctr_drbg );
+#endif
         break;
     case es_pek:
+#if defined(USE_GNUTLS)
+        gnutls_pubkey_init ( & s -> pek );
+#else
         mbedtls_pk_init ( & s -> pek );
+#endif
         break;
     case es_aes_key:
+#if defined(USE_GNUTLS)
+        rc = ( gnutls_rnd ( GNUTLS_RND_RANDOM, s -> sk, sizeof s -> sk ) == 0 )
+            ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+#else
         rc = CALL_MBEDTLS ( mbedtls_ctr_drbg_random, ( & s -> ctr_drbg, s -> sk, sizeof s -> sk ) );
+#endif
         break;
     case es_md:
+#if defined(USE_GNUTLS)
+        /* SHA-256 hashing and HMAC are done with the one-shot helpers */
+#else
         mbedtls_md_init ( & s -> md );
+#endif
         break;
     case es_aes:
+#if defined(USE_GNUTLS)
+        /* the GnuTLS cipher handle needs the key and IV, which are only known
+           right before the first use; it is initialized there */
+#else
         mbedtls_aes_init ( & s -> aes );
+#endif
         break;
     }
 
@@ -250,8 +319,10 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
             size_t esk_size;
             Rgn pt, ob, digest, ct, rgn, rgn2;
             unsigned char iv [ AES_BLOCK_BYTES ];
-            unsigned char esk [ MBEDTLS_MPI_MAX_SIZE ];
+            unsigned char esk [ RSA_MAX_BYTES ];
+#if ! defined(USE_GNUTLS)
             const char * pers = "krypty the AES generating bear";
+#endif
 
             /* capture the input as "pt" plaintext region */
             STATUS ( STAT_GEEK, "%s - capturing plaintext region\n", __func__ );
@@ -270,12 +341,16 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
             /* set random seed and entropy function,
                flavor oddly with some constant data... */
             STATUS ( STAT_PRG, "%s - seeding PRNG\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* GnuTLS provides a system-seeded RNG via "gnutls_rnd" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_ctr_drbg_seed, ( & s . ctr_drbg,
                     mbedtls_entropy_func, & s . entropy,
                     ( const unsigned char * ) pers, strlen ( pers )
                  ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* initialize the public encryption key */
             STATUS ( STAT_PRG, "%s - initializing RSA context\n", __func__ );
@@ -285,10 +360,23 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 
             /* parse the PEM key */
             STATUS ( STAT_PRG, "%s - parsing PEK\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t key_data;
+                key_data.data = ( unsigned char * ) zpek;
+                key_data.size = ( unsigned int ) strlen ( zpek );
+                rc = ( gnutls_pubkey_import ( s . pek, & key_data,
+                        GNUTLS_X509_FMT_PEM ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+            }
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_pk_parse_public_key, ( & s . pek,
                 ( const unsigned char * ) zpek, strlen ( zpek ) + 1 ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* fill symmetric AES key with random bits */
             STATUS ( STAT_PRG, "%s - creating random AES key\n", __func__ );
@@ -298,6 +386,32 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 
             /* encrypt the AES key with RSA key */
             STATUS ( STAT_PRG, "%s - encrypting AES key with RSA key\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t pt_datum, ct_datum;
+                pt_datum.data = s . sk;
+                pt_datum.size = sizeof s . sk;
+                ct_datum.data = NULL;
+                ct_datum.size = 0;
+
+                rc = ( gnutls_pubkey_encrypt_data ( s . pek, 0,
+                        & pt_datum, & ct_datum ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+                if ( rc != 0 )
+                    break;
+                if ( ct_datum.size > sizeof esk )
+                {
+                    gnutls_free ( ct_datum.data );
+                    rc = RC ( rcKrypto, rcBlob, rcEncrypting, rcBuffer, rcInsufficient );
+                    break;
+                }
+                memcpy ( esk, ct_datum.data, ct_datum.size );
+                esk_size = ct_datum.size;
+                gnutls_free ( ct_datum.data );
+            }
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_pk_encrypt, ( & s . pek,
                     s . sk, sizeof s . sk,
                     esk, & esk_size, sizeof esk,
@@ -305,6 +419,7 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
                 ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* at THIS point, we know how large the output buffer has to be.
                we can resize it now and then work within the allocated regions. */
@@ -353,7 +468,12 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 
             /* fill IV with random bits */
             STATUS ( STAT_PRG, "%s - filling iv buffer with random bits\n", __func__ );
+#if defined(USE_GNUTLS)
+            rc = ( gnutls_rnd ( GNUTLS_RND_RANDOM, iv, sizeof iv ) == 0 )
+                ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+#else
             rc = CALL_MBEDTLS ( mbedtls_ctr_drbg_random, ( & s . ctr_drbg, iv, sizeof iv ) );
+#endif
             if ( rc != 0 )
                 break;
 
@@ -385,10 +505,14 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
             if ( rc != 0 )
                 break;
             STATUS ( STAT_PRG, "%s - setting up MD context for SHA-256\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* SHA-256 hashing/HMAC are performed with the one-shot helpers */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_setup, ( & s . md,
                 mbedtls_md_info_from_type ( MBEDTLS_MD_SHA256 ), true ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* temporarily generate a derived HMAC key in "digest"
                initialy, it will have its lower 16 bytes taken from iv,
@@ -409,17 +533,39 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
                this key is still needed for later...
              */
             STATUS ( STAT_PRG, "%s - binding key to AES context\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t gkey, giv;
+                gkey.data = s . sk;
+                gkey.size = sizeof s . sk;
+                giv.data = iv;
+                giv.size = sizeof iv;
+                rc = ( gnutls_cipher_init ( & s . aes, GNUTLS_CIPHER_AES_256_CBC,
+                        & gkey, & giv ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+            }
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_aes_setkey_enc, ( & s . aes, s . sk, AES_KEY_BITS ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* encrypt as many full blocks as possible */
             STATUS ( STAT_PRG, "%s - AES-encrypting whole blocks of plaintext in CBC mode\n", __func__ );
+#if defined(USE_GNUTLS)
+            rc = ( gnutls_cipher_encrypt2 ( s . aes, pt . p,
+                    aes_block_trunc ( pt . s ),
+                    ct . p, aes_block_trunc ( pt . s ) ) == 0 )
+                ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+#else
             rc = CALL_MBEDTLS ( mbedtls_aes_crypt_cbc,
                     ( & s . aes, MBEDTLS_AES_ENCRYPT,
                     aes_block_trunc ( pt . s ),
                     iv, pt . p, ct . p )
                 );
+#endif
             if ( rc != 0 )
                 break;
 
@@ -445,16 +591,35 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 
                 /* encrypt the last block */
                 STATUS ( STAT_PRG, "%s - AES-encrypting last partial block of plaintext in CBC mode\n", __func__ );
+#if defined(USE_GNUTLS)
+                rc = ( gnutls_cipher_encrypt2 ( s . aes, last,
+                        rgn . s, rgn . p, rgn . s ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+#else
                 rc = CALL_MBEDTLS ( mbedtls_aes_crypt_cbc,
                         ( & s . aes, MBEDTLS_AES_ENCRYPT,
                           rgn . s, iv, last, rgn . p )
                     );
+#endif
                 if ( rc != 0 )
                     break;
             }
 
             /* now convert digest into an HMAC key derived from iv and sk */
             STATUS ( STAT_GEEK, "%s - deriving HMAC key from iv and AES key\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                unsigned char kdf_buf [ 2 * ( SHA_256_BITS / 8 ) ];
+                assert ( sizeof kdf_buf == digest . s + sizeof s . sk );
+                for ( i = 0; i < 8 * 1024; ++ i )
+                {
+                    memcpy ( kdf_buf, digest . p, digest . s );
+                    memcpy ( kdf_buf + digest . s, s . sk, sizeof s . sk );
+                    gnutls_hash_fast ( GNUTLS_DIG_SHA256,
+                        kdf_buf, sizeof kdf_buf, digest . p );
+                }
+            }
+#else
             for ( i = 0; i < 8 * 1024; ++ i )
             {
                 mbedtls_md_starts ( & s . md );
@@ -462,23 +627,40 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
                 mbedtls_md_update ( & s . md, s . sk, sizeof s . sk );
                 mbedtls_md_finish ( & s . md, digest . p );
             }
+#endif
 
             /* at this point, the digest has sensitive information */
             STATUS ( STAT_GEEK, "%s - priming MD for SHA-256-HMAC\n", __func__ );
+#if defined(USE_GNUTLS)
+            rc = ( gnutls_hmac_fast ( GNUTLS_MAC_SHA256,
+                    digest . p, digest . s, ob . p, ob . s, digest . p ) == 0 )
+                ? 0 : RC ( rcKrypto, rcBlob, rcEncrypting, rcEncryption, rcFailed );
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_starts, ( & s . md,
                 digest . p, digest . s ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* hash iv + ciphertext */
             STATUS ( STAT_PRG, "%s - hashing iv + ciphertext\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* computed above with the one-shot "gnutls_hmac_fast" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_update, ( & s . md, ob . p, ob . s ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* retrieve the HMAC digest, which is no longer sensitive */
             STATUS ( STAT_GEEK, "%s - capturing HMAC digest into output buffer\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* the digest was written directly by "gnutls_hmac_fast" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_finish, ( & s . md, digest . p ) );
+#endif
             
         } while ( false );
 
@@ -495,6 +677,13 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 typedef struct DecryptStuff DecryptStuff;
 struct DecryptStuff
 {
+#if defined(USE_GNUTLS)
+    gnutls_privkey_t pdk;
+    gnutls_cipher_hd_t aes;
+    uint32_t state;
+    unsigned char sk [ AES_KEY_BITS / 8 ];
+    unsigned char digest [ SHA_256_BITS / 8 ];
+#else
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
     mbedtls_pk_context pdk;
@@ -503,6 +692,7 @@ struct DecryptStuff
     uint32_t state;
     unsigned char sk [ AES_KEY_BITS / 8 ];
     unsigned char digest [ SHA_256_BITS / 8 ];
+#endif
 };
 
 enum
@@ -532,19 +722,40 @@ void DecryptStuffWhack ( DecryptStuff * s )
     switch ( s -> state )
     {
     case ds_aes:
+#if defined(USE_GNUTLS)
+        gnutls_cipher_deinit ( s -> aes );
+#else
         mbedtls_aes_free ( & s -> aes );
+        /* fall through */
+#endif
     case ds_md:
         memset ( s -> digest, 0, sizeof s -> digest );
+#if defined(USE_GNUTLS)
+        /* no persistent MD context in the GnuTLS backend */
+#else
         mbedtls_md_free ( & s -> md );
+        /* fall through */
+#endif
     case ds_aes_key:
         memset ( s -> sk, 0, sizeof s -> sk );
+        /* fall through */
     case ds_pdk:
+#if defined(USE_GNUTLS)
+        gnutls_privkey_deinit ( s -> pdk );
+#else
         mbedtls_pk_free ( & s -> pdk );
+        /* fall through */
+#endif
     case ds_ctr_drbg:
+#if defined(USE_GNUTLS)
+        break;
+#else
         mbedtls_ctr_drbg_free ( & s -> ctr_drbg );
+        /* fall through */
     case ds_entropy:
         mbedtls_entropy_free ( & s -> entropy );
         break;
+#endif
     }
 }
 
@@ -563,21 +774,42 @@ rc_t DecryptStuffAdvance ( DecryptStuff * s, uint32_t state )
     switch ( state )
     {
     case ds_entropy:
+#if defined(USE_GNUTLS)
+        /* GnuTLS uses the system-seeded RNG ("gnutls_rnd"); no explicit context */
+#else
         mbedtls_entropy_init ( & s -> entropy );
+#endif
         break;
     case ds_ctr_drbg:
+#if defined(USE_GNUTLS)
+        /* no-op */
+#else
         mbedtls_ctr_drbg_init ( & s -> ctr_drbg );
+#endif
         break;
     case ds_pdk:
+#if defined(USE_GNUTLS)
+        gnutls_privkey_init ( & s -> pdk );
+#else
         mbedtls_pk_init ( & s -> pdk );
+#endif
         break;
     case ds_aes_key:
         break;
     case ds_md:
+#if defined(USE_GNUTLS)
+        /* SHA-256 hashing and HMAC are done with the one-shot helpers */
+#else
         mbedtls_md_init ( & s -> md );
+#endif
         break;
     case ds_aes:
+#if defined(USE_GNUTLS)
+        /* the GnuTLS cipher handle needs the key and IV, which are only known
+           right before the first use; it is initialized there */
+#else
         mbedtls_aes_init ( & s -> aes );
+#endif
         break;
     }
 
@@ -605,7 +837,9 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
             size_t sk_size;
             Rgn ib, esk, hmac, ct, pt, rgn, rgn2;
             unsigned char iv [ AES_BLOCK_BYTES ];
+#if ! defined(USE_GNUTLS)
             const char * pers = "krypty the AES decrypting bear";
+#endif
 
             /* capture input as a Rgn, even casting away const... */
             STATUS ( STAT_GEEK, "%s - capturing input as Rgn\n", __func__ );
@@ -624,12 +858,16 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
             /* set random seed and entropy function,
                flavor oddly with some constant data... */
             STATUS ( STAT_PRG, "%s - seeding PRNG\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* GnuTLS provides a system-seeded RNG via "gnutls_rnd" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_ctr_drbg_seed, ( & s . ctr_drbg,
                     mbedtls_entropy_func, & s . entropy,
                     ( const unsigned char * ) pers, strlen ( pers )
                  ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* initialize the private decryption key */
             STATUS ( STAT_PRG, "%s - initializing RSA context\n", __func__ );
@@ -639,12 +877,55 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
 
             /* parse the PEM keyfile */
             STATUS ( STAT_PRG, "%s - parsing PDK from file\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t key_file;
+                int kret;
+
+                key_file.data = NULL;
+                key_file.size = 0;
+
+                kret = gnutls_load_file ( zpdk, & key_file );
+                if ( kret < 0 )
+                {
+                    gnutls_free ( key_file.data );
+                    rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryptionKey, rcNotFound );
+                    break;
+                }
+                kret = gnutls_privkey_import_x509_raw ( s . pdk, & key_file,
+                    GNUTLS_X509_FMT_PEM, zpwd, 0 );
+                gnutls_free ( key_file.data );
+                if ( kret < 0 )
+                {
+                    rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryptionKey, rcCorrupt );
+                    break;
+                }
+            }
+#else
             rc = CALL_MBEDTLS ( mbedtls_pk_parse_keyfile, ( & s . pdk, zpdk, zpwd, mbedtls_ctr_drbg_random, & s . ctr_drbg ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* capture encrypted symmetric key */
             STATUS ( STAT_GEEK, "%s - capturing esk from input\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                unsigned int key_bits = 0;
+                size_t rsa_size = 0;
+
+                if ( gnutls_privkey_get_pk_algorithm ( s . pdk, & key_bits ) >= 0 )
+                    rsa_size = key_bits / 8;
+                esk = RgnSubRgn2 ( & ib, 0, rsa_size );
+                STATUS ( STAT_GEEK, "%s - esk Rgn ptr = %p\n", __func__, esk . p );
+                STATUS ( STAT_GEEK, "%s - esk Rgn size = %zu\n", __func__, esk . s );
+                if ( esk . s != rsa_size )
+                {
+                    rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcInsufficient );
+                    break;
+                }
+            }
+#else
             esk = RgnSubRgn2 ( & ib, 0, mbedtls_pk_get_len ( & s . pdk ) );
             STATUS ( STAT_GEEK, "%s - esk Rgn ptr = %p\n", __func__, esk . p );
             STATUS ( STAT_GEEK, "%s - esk Rgn size = %zu\n", __func__, esk . s );
@@ -653,6 +934,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcInsufficient );
                 break;
             }
+#endif
             
             /* this is a noop - manually initialized next */
             rc = DecryptStuffAdvance ( & s, ds_aes_key );
@@ -661,6 +943,38 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
 
             /* decrypt symmetric key */
             STATUS ( STAT_PRG, "%s - decrypting AES key with RSA key\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t ct_datum, pt_datum;
+                ct_datum.data = esk . p;
+                ct_datum.size = ( unsigned int ) esk . s;
+                pt_datum.data = NULL;
+                pt_datum.size = 0;
+
+                rc = ( gnutls_privkey_decrypt_data ( s . pdk, 0,
+                        & ct_datum, & pt_datum ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryption, rcFailed );
+                if ( rc != 0 )
+                    break;
+                if ( pt_datum.size > sizeof s . sk )
+                {
+                    gnutls_free ( pt_datum.data );
+                    rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcCorrupt );
+                    break;
+                }
+                memcpy ( s . sk, pt_datum.data, pt_datum.size );
+                sk_size = pt_datum.size;
+                gnutls_free ( pt_datum.data );
+            }
+            if ( rc != 0 )
+                break;
+            STATUS ( STAT_GEEK, "%s - AES key size = %zu\n", __func__, sk_size );
+            if ( sk_size != sizeof s . sk )
+            {
+                rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcCorrupt );
+                break;
+            }
+#else
             rc = CALL_MBEDTLS ( mbedtls_pk_decrypt, ( & s .pdk,
                 esk . p, esk . s, s . sk, & sk_size, sizeof s . sk,
                 mbedtls_ctr_drbg_random, & s . ctr_drbg ) );
@@ -672,6 +986,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcCorrupt );
                 break;
             }
+#endif
 
             /* skip over encrypted key */
             STATUS ( STAT_GEEK, "%s - redefining input Rgn to skip over esk\n", __func__ );
@@ -739,10 +1054,14 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
             if ( rc != 0 )
                 break;
             STATUS ( STAT_PRG, "%s - setting up MD context for SHA-256\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* SHA-256 hashing/HMAC are performed with the one-shot helpers */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_setup, ( & s . md,
                 mbedtls_md_info_from_type ( MBEDTLS_MD_SHA256 ), true ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* build an HMAC key */
             STATUS ( STAT_GEEK, "%s - capturing initial HMAC key material from iv\n", __func__ );
@@ -753,6 +1072,19 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
 
             /* now convert digest into an HMAC key derived from iv and sk */
             STATUS ( STAT_GEEK, "%s - deriving HMAC key from iv and AES key\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                unsigned char kdf_buf [ 2 * ( SHA_256_BITS / 8 ) ];
+                assert ( sizeof kdf_buf == sizeof s . digest + sizeof s . sk );
+                for ( i = 0; i < 8 * 1024; ++ i )
+                {
+                    memcpy ( kdf_buf, s . digest, sizeof s . digest );
+                    memcpy ( kdf_buf + sizeof s . digest, s . sk, sizeof s . sk );
+                    gnutls_hash_fast ( GNUTLS_DIG_SHA256,
+                        kdf_buf, sizeof kdf_buf, s . digest );
+                }
+            }
+#else
             for ( i = 0; i < 8 * 1024; ++ i )
             {
                 mbedtls_md_starts ( & s . md );
@@ -760,23 +1092,41 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 mbedtls_md_update ( & s . md, s . sk, sizeof s . sk );
                 mbedtls_md_finish ( & s . md, s . digest );
             }
+#endif
 
             /* at this point, the digest has sensitive information */
             STATUS ( STAT_GEEK, "%s - priming MD for SHA-256-HMAC\n", __func__ );
+#if defined(USE_GNUTLS)
+            rc = ( gnutls_hmac_fast ( GNUTLS_MAC_SHA256,
+                    s . digest, sizeof s . digest,
+                    ib . p, ib . s, s . digest ) == 0 )
+                ? 0 : RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryption, rcFailed );
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_starts, ( & s . md,
                 s . digest, sizeof s . digest ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* hash iv + ciphertext */
             STATUS ( STAT_PRG, "%s - hashing iv + ciphertext\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* computed above with the one-shot "gnutls_hmac_fast" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_update, ( & s . md, ib . p, ib . s ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* retrieve the HMAC digest, which is no longer sensitive */
             STATUS ( STAT_GEEK, "%s - retrieving HMAC digest\n", __func__ );
+#if defined(USE_GNUTLS)
+            /* the digest was written directly by "gnutls_hmac_fast" */
+#else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_finish, ( & s . md, s . digest ) );
+#endif
 
             /* the digest must compare */
             STATUS ( STAT_PRG, "%s - comparing stored and calculated HMAC\n", __func__ );
@@ -793,16 +1143,39 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
             if ( rc != 0 )
                 break;
             STATUS ( STAT_PRG, "%s - binding key to AES context\n", __func__ );
+#if defined(USE_GNUTLS)
+            {
+                gnutls_datum_t gkey, giv;
+                gkey.data = s . sk;
+                gkey.size = sizeof s . sk;
+                giv.data = iv;
+                giv.size = sizeof iv;
+                rc = ( gnutls_cipher_init ( & s . aes, GNUTLS_CIPHER_AES_256_CBC,
+                        & gkey, & giv ) == 0 )
+                    ? 0 : RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryption, rcFailed );
+            }
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_aes_setkey_dec, ( & s . aes, s . sk, AES_KEY_BITS ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* all buffers are multiples of whole blocks - do it in one pass */
             STATUS ( STAT_PRG, "%s - AES-decrypting whole blocks of plaintext in CBC mode\n", __func__ );
+#if defined(USE_GNUTLS)
+            rc = ( gnutls_cipher_decrypt2 ( s . aes, ct . p, ct . s,
+                    pt . p, ct . s ) == 0 )
+                ? 0 : RC ( rcKrypto, rcBlob, rcDecrypting, rcEncryption, rcFailed );
+            if ( rc != 0 )
+                break;
+#else
             rc = CALL_MBEDTLS ( mbedtls_aes_crypt_cbc, ( & s . aes, MBEDTLS_AES_DECRYPT,
                 ct . s, iv, ct . p, pt . p ) );
             if ( rc != 0 )
                 break;
+#endif
 
             /* now remove the padding */
             STATUS ( STAT_GEEK, "%s - readjusting output buffer size to final\n", __func__ );
