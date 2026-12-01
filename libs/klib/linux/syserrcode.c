@@ -40,9 +40,20 @@
 #include <assert.h>
 
 
-#if _POSIX_C_SOURCE
 size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_code )
 {
+#if _GNU_SOURCE
+    char * pc;
+
+    pc = strerror_r ((int)error_code, buffer, buffer_size);
+
+    /* the glibc guys are sorta strange */
+    if (pc != buffer)
+    {
+        string_copy_measure (buffer, buffer_size, pc);
+        buffer[buffer_size-1] = '\0';
+    }
+#else
     int res = strerror_r ((int)error_code, buffer, buffer_size);
 
     if ( res == 0 )
@@ -58,22 +69,6 @@ size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_co
     {
         snprintf( buffer, buffer_size, "Insufficient storage was supplied to contain the error description string: buffer=%p, buffer_size=%ld", buffer, buffer_size );
     }
-
-    return string_size (buffer);
-}
-#else
-size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_code )
-{
-    char * pc;
-
-    pc = strerror_r ((int)error_code, buffer, buffer_size);
-
-    /* the glibc guys are sorta strange */
-    if (pc != buffer)
-    {
-        string_copy_measure (buffer, buffer_size, pc);
-        buffer[buffer_size-1] = '\0';
-    }
-    return string_size (buffer);
-}
 #endif
+    return string_size (buffer);
+}
