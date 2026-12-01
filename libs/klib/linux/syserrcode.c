@@ -24,21 +24,6 @@
 *
 */
 
-#if _POSIX_C_SOURCE < 200112L
-#define _POSIX_C_SOURCE 200112L
-#endif
-
-#if (_POSIX_C_SOURCE >= 200112L) && !  _GNU_SOURCE
-#else
-  #if ! _GNU_SOURCE
-    /* non-XSI clang? strerror_r is not declared probably */
-    #include <stdlib.h> /* size_t */
-    char *strerror_r(int errnum, char *buf, size_t buflen);
-  #else
-    /* strerror_r is declared by the system headers */
-  #endif
-#endif
-
 #include <errno.h>
 
 #include <klib/extern.h>
@@ -55,7 +40,7 @@
 #include <assert.h>
 
 
-#if (_POSIX_C_SOURCE >= 200112L) && !  _GNU_SOURCE
+#if _POSIX_C_SOURCE
 size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_code )
 {
     int res = strerror_r ((int)error_code, buffer, buffer_size);
