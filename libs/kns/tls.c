@@ -138,6 +138,60 @@ static const char ca_crt_ncbi2 [] =
     "aUNlcnQgSGlnaCBBc3N1cmFuY2UgRVYgUm9vdCBDQQ==\r\n"
     "-----END CERTIFICATE-----\r\n";
 
+#if defined(USE_GNUTLS)
+/* The CA certificates shipped by NCBI carry OpenSSL trust data after the
+   certificate inside the PEM block. mbedtls ignores the trailing bytes,
+   GnuTLS rejects them, so cut the DER down to the outer SEQUENCE. */
+static
+int tls_gnutls_add_ca_pem ( gnutls_certificate_credentials_t cred,
+    const char * pem, size_t size )
+{
+    gnutls_datum_t in, der;
+    size_t len, hdr;
+    int ret;
+
+    in.data = ( unsigned char * ) pem;
+    in.size = ( unsigned int ) size;
+    ret = gnutls_pem_base64_decode2 ( "CERTIFICATE", & in, & der );
+    if ( ret < 0 )
+        return ret;
+
+    if ( der.size < 2 || der.data [ 0 ] != 0x30 )
+        ret = GNUTLS_E_ASN1_DER_ERROR;
+    else if ( der.data [ 1 ] < 0x80 )
+    {
+        hdr = 2;
+        len = der.data [ 1 ];
+    }
+    else
+    {
+        size_t i, n = der.data [ 1 ] & 0x7f;
+        hdr = 2 + n;
+        len = 0;
+        if ( n == 0 || n > sizeof len || der.size < hdr )
+            ret = GNUTLS_E_ASN1_DER_ERROR;
+        else
+            for ( i = 0; i < n; ++ i )
+                len = ( len << 8 ) | der.data [ 2 + i ];
+    }
+
+    if ( ret >= 0 )
+    {
+        if ( len > der.size - hdr )
+            ret = GNUTLS_E_ASN1_DER_ERROR;
+        else
+        {
+            der.size = ( unsigned int ) ( hdr + len );
+            ret = gnutls_certificate_set_x509_trust_mem ( cred,
+                & der, GNUTLS_X509_FMT_DER );
+        }
+    }
+
+    gnutls_free ( der.data );
+    return ret;
+}
+#endif
+
 
 /*--------------------------------------------------------------------------
  * backend_strerror
@@ -408,13 +462,8 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
                            yet, the first thing they do is see if the NUL is included in the length! */
                         STATUS ( STAT_GEEK, "Parsing text for node '%s' from CA root certificates\n", cert_name );
 #if defined(USE_GNUTLS)
-                        {
-                            gnutls_datum_t ca;
-                            ca.data = ( unsigned char * ) cert_string -> addr;
-                            ca.size = ( unsigned int ) cert_string -> size;
-                            ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
-                                & ca, GNUTLS_X509_FMT_PEM );
-                        }
+                        ret = tls_gnutls_add_ca_pem ( self -> cred,
+                            cert_string -> addr, cert_string -> size );
 #else
                         ret = mbedtls_x509_crt_parse ( &self -> cacert,
                             ( const unsigned char * ) cert_string -> addr, cert_string -> size + 1 );
@@ -581,13 +630,8 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
     {
         STATUS ( STAT_QA, "Parsing text for default CA root certificates\n" );
 #if defined(USE_GNUTLS)
-        {
-            gnutls_datum_t ca1;
-            ca1.data = ( unsigned char * ) ca_crt_ncbi1;
-            ca1.size = ( unsigned int ) ( sizeof ca_crt_ncbi1 - 1 );
-            ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
-                & ca1, GNUTLS_X509_FMT_PEM );
-        }
+        ret = tls_gnutls_add_ca_pem ( self -> cred,
+            ca_crt_ncbi1, sizeof ca_crt_ncbi1 - 1 );
 #else
         ret = mbedtls_x509_crt_parse ( &self -> cacert,
             ( const unsigned char * ) ca_crt_ncbi1, sizeof ca_crt_ncbi1 );
@@ -608,13 +652,8 @@ rc_t tlsg_init_certs ( KTLSGlobals *self, const KConfig * kfg )
             num_certs = 1;
 
 #if defined(USE_GNUTLS)
-            {
-                gnutls_datum_t ca2;
-                ca2.data = ( unsigned char * ) ca_crt_ncbi2;
-                ca2.size = ( unsigned int ) ( sizeof ca_crt_ncbi2 - 1 );
-                ret = gnutls_certificate_set_x509_trust_mem ( self -> cred,
-                    & ca2, GNUTLS_X509_FMT_PEM );
-            }
+            ret = tls_gnutls_add_ca_pem ( self -> cred,
+                ca_crt_ncbi2, sizeof ca_crt_ncbi2 - 1 );
 #else
             ret = mbedtls_x509_crt_parse ( &self -> cacert,
                 ( const unsigned char * ) ca_crt_ncbi2, sizeof ca_crt_ncbi2 );
@@ -955,6 +994,7 @@ struct KTLSStream
     /* GnuTLS session and peer hostname (for TLS diagnostics) */
     gnutls_session_t session;
     char * sni_host;
+    bool handshake_done;
 #else
     /* mbed library specific data */
     mbedtls_ssl_context ssl;
@@ -970,8 +1010,14 @@ void KTLSStreamDestroy ( KTLSStream *self )
 {
     /* tear down all of the stuff created during Make */
 #if defined(USE_GNUTLS)
-    gnutls_bye ( self -> session, GNUTLS_SHUT_WR ); /* close connection - this might need to be elsewhere */
-    gnutls_deinit ( self -> session );
+    if ( self -> session != NULL )
+    {
+        /* gnutls_bye() on a session without a completed handshake crashes */
+        if ( self -> handshake_done )
+            gnutls_bye ( self -> session, GNUTLS_SHUT_WR ); /* close connection - this might need to be elsewhere */
+        gnutls_deinit ( self -> session );
+        self -> session = NULL;
+    }
     if ( self -> sni_host != NULL )
     {
         free ( self -> sni_host );
@@ -1578,6 +1624,19 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
         return rc;
     }
 
+    ret = gnutls_set_default_priority( self -> session );
+    if ( ret != 0 )
+    {
+        rc_t rc = RC ( rcKrypto, rcSocket, rcFormatting, rcEncryption, rcFailed );
+        PLOGERR ( klogSys, ( klogSys, rc
+                             , "gnutls_set_default_priority returned $(ret) ( $(expl) )"
+                             , "ret=%d,expl=%s"
+                             , ret
+                             , tls_strerror ( ret )
+                      ) );
+        return rc;
+    }
+
     ret = gnutls_credentials_set( self -> session, GNUTLS_CRD_CERTIFICATE, tlsg -> cred );
     if ( ret != 0 )
     {
@@ -1655,9 +1714,11 @@ rc_t ktls_ssl_setup ( KTLSStream *self, const String *host )
     /* remember the peer name, e.g. for TLS diagnostics */
     self -> sni_host = string_dup ( hostz -> addr, hostz -> size );
 
-    /* verify the certificate chain & hostname, unless told not to */
+    /* verify the certificate chain & hostname, unless told not to;
+       GnuTLS keeps the hostname pointer, so pass the copy that lives
+       as long as the session */
     if ( ! tlsg -> allow_all_certs )
-        gnutls_session_set_verify_cert( self -> session, hostz -> addr, 0 );
+        gnutls_session_set_verify_cert( self -> session, self -> sni_host, 0 );
 
     if ( hostz != host )
         StringWhack ( hostz );
@@ -1951,6 +2012,9 @@ LIB_EXPORT rc_t CC KNSManagerMakeTLSStream ( const KNSManager * self,
                     rc = ktls_handshake ( ktls );
                     if ( rc == 0 )
                     {
+#if defined(USE_GNUTLS)
+                        ktls -> handshake_done = true;
+#endif
                         ktls -> mgr = self;
                         *plaintext = ktls;
                         return 0;
