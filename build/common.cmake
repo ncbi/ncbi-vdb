@@ -243,23 +243,42 @@ function( AddExecutableTest test_name sources libraries )
 endfunction()
 
 include(CheckIncludeFileCXX)
-#check_include_file_cxx(mbedtls/md.h HAVE_MBEDTLS_H)
-set(HAVE_MBEDTLS_H 0) # TODO: disabling system mbedtls since it may be outdated
-set( MBEDTLS_LIBS mbedx509 mbedtls mbedcrypto ) # need to link against mbedtls in any case: system or local mbedtls
-set(CMAKE_REQUIRED_LIBRARIES ${MBEDTLS_LIBS})
-if ( HAVE_MBEDTLS_H )
-	include(CheckCXXSourceRuns)
-	check_cxx_source_runs("
-#include <stdio.h>
-#include \"mbedtls/md.h\"
-#include \"mbedtls/sha256.h\"
-int main(int argc, char *argv[]) {
-	mbedtls_md_context_t ctx;
-	mbedtls_md_type_t md_type = MBEDTLS_MD_SHA256;
-	mbedtls_md_init(&ctx);
-	printf(\"test p: %p\", ctx.md_ctx);
-}
-" HAVE_MBEDTLS_F)
+
+#-----------------------------------------------------------------------------
+# GnuTLS - optional alternative to mbedtls for the TLS/crypto backends.
+# Opt in with: -DUSE_GNUTLS=ON (requires pkg-config and GnuTLS development files).
+option( USE_GNUTLS "Use GnuTLS instead of mbedtls as the TLS/crypto backend" OFF )
+set( GNUTLS_LIBS "" )
+if( USE_GNUTLS )
+    find_package( PkgConfig QUIET )
+    if( NOT PKG_CONFIG_FOUND )
+        message( FATAL_ERROR "USE_GNUTLS=ON requires pkg-config to locate GnuTLS" )
+    endif()
+    pkg_check_modules( GNUTLS REQUIRED gnutls )
+    set( GNUTLS_LIBS ${GNUTLS_LIBRARIES} )
+    include_directories( ${GNUTLS_INCLUDE_DIRS} )
+    add_compile_definitions( USE_GNUTLS )
+    set( MBEDTLS_LIBS "" )
+    message( STATUS "Using GnuTLS as the TLS/crypto backend (${GNUTLS_LIBRARIES})" )
 else()
-    set(MBEDTLS_LIBS "")
+    #check_include_file_cxx(mbedtls/md.h HAVE_MBEDTLS_H)
+    set(HAVE_MBEDTLS_H 0) # TODO: disabling system mbedtls since it may be outdated
+    set( MBEDTLS_LIBS mbedx509 mbedtls mbedcrypto ) # need to link against mbedtls in any case: system or local mbedtls
+    set(CMAKE_REQUIRED_LIBRARIES ${MBEDTLS_LIBS})
+    if ( HAVE_MBEDTLS_H )
+        include(CheckCXXSourceRuns)
+        check_cxx_source_runs("
+    #include <stdio.h>
+    #include \"mbedtls/md.h\"
+    #include \"mbedtls/sha256.h\"
+    int main(int argc, char *argv[]) {
+        mbedtls_md_context_t ctx;
+        mbedtls_md_type_t md_type = MBEDTLS_MD_SHA256;
+        mbedtls_md_init(&ctx);
+        printf(\"test p: %p\", ctx.md_ctx);
+    }
+    " HAVE_MBEDTLS_F)
+    else()
+        set(MBEDTLS_LIBS "")
+    endif()
 endif()

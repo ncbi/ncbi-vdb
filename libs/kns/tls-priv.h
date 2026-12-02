@@ -31,6 +31,9 @@
 #include <kns/tls.h>
 #endif
 
+#if defined(USE_GNUTLS)
+#include <gnutls/gnutls.h>
+#else
 /* TODO: check if this if-else-endif is needed */
 #if ! defined ( MBEDTLS_CONFIG_FILE )
 #else
@@ -44,6 +47,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/error.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,6 +61,15 @@ struct KConfig;
 typedef struct KTLSGlobals KTLSGlobals;
 struct KTLSGlobals
 {
+#if defined(USE_GNUTLS)
+    gnutls_certificate_credentials_t cred;
+
+    bool allow_all_certs;
+
+    bool safe_to_modify_ssl_config; /* needed for SetAllowAllCerts () */
+
+    bool clicert_was_set;
+#else
     mbedtls_x509_crt cacert;
     mbedtls_ctr_drbg_context ctr_drbg;
     mbedtls_entropy_context entropy;
@@ -69,6 +82,7 @@ struct KTLSGlobals
     mbedtls_x509_crt clicert;
     mbedtls_pk_context pkey;
     bool clicert_was_set;
+#endif
 };
 
 /* Init
