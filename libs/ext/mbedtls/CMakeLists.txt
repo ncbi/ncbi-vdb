@@ -49,7 +49,7 @@ ExternalProject_Add( MBEDTLS
 	UPDATE_COMMAND ${SETUP_PY}
        #BUILD_COMMAND bash -c if [ -n "$VIRTUAL_ENV" ]; then echo "venv active: $VIRTUAL_ENV"; else echo "NOT in virtual env."; fi
        #BUILD_COMMAND bash -c "if [ -n \"$VIRTUAL_ENV\" ]; then echo \"venv active: $VIRTUAL_ENV\"; else echo \"NOT in virtual env.\"; fi"
-        BUILD_COMMAND bash -c "[ -n \"$VIRTUAL_ENV\" ] && echo \"venv active: $VIRTUAL_ENV\" || echo \"NOT in virtual env.\""
+        BUILD_COMMAND bash -c "source .venv/bin/activate && [ -n \"$VIRTUAL_ENV\" ] && echo \"venv active: $VIRTUAL_ENV\" || echo \"NOT in virtual env.\""
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
