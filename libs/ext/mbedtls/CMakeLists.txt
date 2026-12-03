@@ -55,6 +55,7 @@ ExternalProject_Add( MBEDTLS
 	-DENABLE_PROGRAMS=OFF
 	-DCMAKE_INSTALL_LIBDIR:PATH=${MBEDTLS_LIBDIR}
 	-DMBEDTLS_FATAL_WARNINGS:STRING=OFF
+        -DGEN_FILES=ON
 
 	# -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
 	-DMSVC_STATIC_RUNTIME=ON
@@ -90,7 +91,7 @@ add_custom_target(combine_mbedtls ALL
 	# extract object files
 	COMMAND cmd /C if exist obj\\${CMAKE_BUILD_TYPE} rmdir /S /Q obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C mkdir obj\\${CMAKE_BUILD_TYPE}
-	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedcrypto.lib obj\\${CMAKE_BUILD_TYPE}
+        COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/tfpsacrypto.lib obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedx509.lib   obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedtls.lib    obj\\${CMAKE_BUILD_TYPE}
 
