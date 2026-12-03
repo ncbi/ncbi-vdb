@@ -35,6 +35,10 @@ set( MBEDTLS_TAG "v4.2.0")
 
 if ( WIN32 )
     set( SETUP_PY ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema )
+else()
+    set( SETUP_PY ${Python3_EXECUTABLE} -m venv .venv &&
+       source .venv/bin/activate &&
+       python -m pip install jinja2 jsonschema )
 endif()
 
 include (ExternalProject)
