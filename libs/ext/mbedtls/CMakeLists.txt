@@ -33,19 +33,16 @@ set( MBEDTLS_URL "https://github.com/Mbed-TLS/mbedtls.git")
 set( MBEDTLS_TAG "v4.2.0")
 #set( MBEDTLS_TAG "v3.2.1")
 
+if ( WIN32 )
+    set( SETUP_PY ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema )
+endif()
+
 include (ExternalProject)
 ExternalProject_Add( MBEDTLS
 	PREFIX ${CMAKE_BINARY_DIR}/libs/ext/mbedtls # this is where the sources go
 	GIT_REPOSITORY ${MBEDTLS_URL}
 	GIT_TAG ${MBEDTLS_TAG}
-	UPDATE_COMMAND
-		# python3 scripts/config.py unset-all
-#			PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY
-#			PSA_WANT_KEY_TYPE_RSA_KEY_PAIR
-			# MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED
-			# MBEDTLS_X509_RSASSA_PSS_SUPPORT
-			# PSA_WANT_ALG_RSA
-
+	UPDATE_COMMAND ${SETUP_PY}
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
