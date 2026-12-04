@@ -13,7 +13,7 @@
 #  Although all reasonable efforts have been taken to ensure the accuracy
 #  and reliability of the software and data, the NLM and the U.S.
 #  Government do not and cannot warrant the performance or results that
-#  may be obtained by using this software or data. The NLM and the U.S.
+#  may be obtained by using this software or data. The NLM and the U.S.BUILD_MBEDTLS
 #  Government disclaim all warranties, express or implied, including
 #  warranties of performance, merchantability or fitness for any particular
 #  purpose.
@@ -34,12 +34,19 @@ set( MBEDTLS_TAG "v4.2.0")
 #set( MBEDTLS_TAG "v3.2.1")
 
 if ( WIN32 )
+
     set( SETUP_PY ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema )
+	set( PY_EXECUTABLE_OVERRIDE )
+
 else()
-    set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv ${CMAKE_CURRENT_SOURCE_DIR}/.venv &&
-       source ${CMAKE_CURRENT_SOURCE_DIR}/.venv/bin/activate && 
-	   ${CMAKE_CURRENT_SOURCE_DIR}/.venv/bin/python -m pip install jinja2 jsonschema
+
+	set( VENV ${CMAKE_CURRENT_BINARY_DIR}/.venv )
+    set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv ${VENV} &&
+       source ${VENV}/bin/activate && 
+		${VENV}/bin/python -m pip install jinja2 jsonschema
     )
+	set( PY_EXECUTABLE_OVERRIDE -DPython3_EXECUTABLE=${VENV}/bin/python )
+
 endif()
 
 include (ExternalProject)
@@ -48,9 +55,6 @@ ExternalProject_Add( BUILD_MBEDTLS
 	GIT_REPOSITORY ${MBEDTLS_URL}
 	GIT_TAG ${MBEDTLS_TAG}
 	UPDATE_COMMAND ${SETUP_PY}
-       #BUILD_COMMAND bash -c if [ -n "$VIRTUAL_ENV" ]; then echo "venv active: $VIRTUAL_ENV"; else echo "NOT in virtual env."; fi
-       #BUILD_COMMAND bash -c "if [ -n \"$VIRTUAL_ENV\" ]; then echo \"venv active: $VIRTUAL_ENV\"; else echo \"NOT in virtual env.\"; fi"
-	#BUILD_COMMAND bash -c "pwd && ${Python3_EXECUTABLE} -m venv .venv && source .venv/bin/activate && echo \$VIRTUAL_ENV && .venv/bin/python -m pip install jinja2 jsonschema && make PYTHON=\$VIRTUAL_ENV/bin/python"
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
@@ -67,7 +71,8 @@ ExternalProject_Add( BUILD_MBEDTLS
 	-DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
 	-DMSVC_STATIC_RUNTIME=ON
 
-	-DPython3_EXECUTABLE=${CMAKE_CURRENT_SOURCE_DIR}/.venv/bin/python
+	# on POSIX, make sure Python is taken from our virtual environment
+	${PY_EXECUTABLE_OVERRIDE}
 
 	# -DCMAKE_BUILD_TYPE:STRING=Release
 	-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
