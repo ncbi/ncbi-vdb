@@ -49,13 +49,7 @@ ExternalProject_Add( MBEDTLS
 	UPDATE_COMMAND ${SETUP_PY}
        #BUILD_COMMAND bash -c if [ -n "$VIRTUAL_ENV" ]; then echo "venv active: $VIRTUAL_ENV"; else echo "NOT in virtual env."; fi
        #BUILD_COMMAND bash -c "if [ -n \"$VIRTUAL_ENV\" ]; then echo \"venv active: $VIRTUAL_ENV\"; else echo \"NOT in virtual env.\"; fi"
-	BUILD_COMMAND 
-		pwd && 
-		${Python3_EXECUTABLE} -m venv .venv &&
-       	source .venv/bin/activate &&		
-		${Python3_EXECUTABLE} -m pip install jinja2 jsonschema &&
-		echo \"venv active: $VIRTUAL_ENV\" && 
-		make
+	BUILD_COMMAND bash -c "pwd && ${Python3_EXECUTABLE} -m venv .venv && source .venv/bin/activate && echo \$VIRTUAL_ENV && ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema && make"
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
@@ -76,7 +70,7 @@ ExternalProject_Add( MBEDTLS
 	-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
 	#TODO: MULTI_CONFIG
 
-	#INSTALL_COMMAND ""
+	INSTALL_COMMAND ""
 )
 
 # collect all object files in one place
