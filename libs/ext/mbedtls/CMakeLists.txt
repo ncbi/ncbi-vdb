@@ -36,9 +36,9 @@ set( MBEDTLS_TAG "v4.2.0")
 if ( WIN32 )
     set( SETUP_PY ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema )
 else()
-    set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv .venv &&
-       source .venv/bin/activate &&
-       python -m pip install jinja2 jsonschema )
+    # set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv .venv &&
+    #    source .venv/bin/activate &&
+    #    )
 endif()
 
 include (ExternalProject)
@@ -49,7 +49,13 @@ ExternalProject_Add( MBEDTLS
 	UPDATE_COMMAND ${SETUP_PY}
        #BUILD_COMMAND bash -c if [ -n "$VIRTUAL_ENV" ]; then echo "venv active: $VIRTUAL_ENV"; else echo "NOT in virtual env."; fi
        #BUILD_COMMAND bash -c "if [ -n \"$VIRTUAL_ENV\" ]; then echo \"venv active: $VIRTUAL_ENV\"; else echo \"NOT in virtual env.\"; fi"
-	BUILD_COMMAND pwd && source ../MBEDTLS/.venv/bin/activate && make
+	BUILD_COMMAND 
+		pwd && 
+		${Python3_EXECUTABLE} -m venv .venv &&
+       	source .venv/bin/activate &&		
+		${Python3_EXECUTABLE} -m pip install jinja2 jsonschema &&
+		echo \"venv active: $VIRTUAL_ENV\" && 
+		make
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
