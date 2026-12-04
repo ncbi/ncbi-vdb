@@ -49,7 +49,7 @@ ExternalProject_Add( MBEDTLS
 	UPDATE_COMMAND ${SETUP_PY}
        #BUILD_COMMAND bash -c if [ -n "$VIRTUAL_ENV" ]; then echo "venv active: $VIRTUAL_ENV"; else echo "NOT in virtual env."; fi
        #BUILD_COMMAND bash -c "if [ -n \"$VIRTUAL_ENV\" ]; then echo \"venv active: $VIRTUAL_ENV\"; else echo \"NOT in virtual env.\"; fi"
-       BUILD_COMMAND bash -c "pwd && source ../MBEDTLS/.venv/bin/activate && [ -n \"$VIRTUAL_ENV\" ] && echo \"venv active: $VIRTUAL_ENV\" || echo \"NOT in virtual env.\""
+	BUILD_COMMAND pwd && source ../MBEDTLS/.venv/bin/activate && make
 	CMAKE_ARGS
 	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
 	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
@@ -63,14 +63,12 @@ ExternalProject_Add( MBEDTLS
         -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
         "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>"
 
-	# -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
+	-DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
 	-DMSVC_STATIC_RUNTIME=ON
 
 	# -DCMAKE_BUILD_TYPE:STRING=Release
 	-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
 	#TODO: MULTI_CONFIG
-
-	#-DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"
 
 	#INSTALL_COMMAND ""
 )
