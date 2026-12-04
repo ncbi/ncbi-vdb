@@ -43,7 +43,7 @@ else()
 endif()
 
 include (ExternalProject)
-ExternalProject_Add( MBEDTLS
+ExternalProject_Add( BUILD_MBEDTLS
 	PREFIX ${CMAKE_BINARY_DIR}/libs/ext/mbedtls # this is where the sources go
 	GIT_REPOSITORY ${MBEDTLS_URL}
 	GIT_TAG ${MBEDTLS_TAG}
@@ -78,7 +78,7 @@ ExternalProject_Add( MBEDTLS
 
 # collect all object files in one place
 if (NOT WIN32)
-add_custom_target(combine_mbedtls ALL
+add_custom_target(MBEDTLS ALL
 
 	# extract object files
 	COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedcrypto.a
@@ -90,10 +90,10 @@ add_custom_target(combine_mbedtls ALL
 	COMMAND ls -1 *.c.o | xargs -I{} mv {} mbedtls_{}
 
 	WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
-	DEPENDS MBEDTLS
+	DEPENDS BUILD_MBEDTLS
 )
 else()
-add_custom_target(combine_mbedtls ALL
+add_custom_target(MBEDTLS ALL
 
 	# extract object files
 	COMMAND cmd /C if exist obj\\${CMAKE_BUILD_TYPE} rmdir /S /Q obj\\${CMAKE_BUILD_TYPE}
@@ -105,7 +105,7 @@ add_custom_target(combine_mbedtls ALL
 	COMMAND LIB /VERBOSE /OUT:$<$<CONFIG:Debug>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG}>$<$<CONFIG:Release>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE}>\\vdb_mbedtls.lib obj\\${CMAKE_BUILD_TYPE}\\*.obj
 
 	WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
-	DEPENDS MBEDTLS
+	DEPENDS BUILD_MBEDTLS
 )
 
 endif()
