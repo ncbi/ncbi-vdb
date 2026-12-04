@@ -73,7 +73,7 @@ ExternalProject_Add( BUILD_MBEDTLS
 	-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
 	#TODO: MULTI_CONFIG
 
-	INSTALL_COMMAND ""
+	#INSTALL_COMMAND ""
 )
 
 # collect all object files in one place
@@ -98,7 +98,7 @@ add_custom_target(MBEDTLS ALL
 	# extract object files
 	COMMAND cmd /C if exist obj\\${CMAKE_BUILD_TYPE} rmdir /S /Q obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C mkdir obj\\${CMAKE_BUILD_TYPE}
-        COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/tfpsacrypto.lib obj\\${CMAKE_BUILD_TYPE}
+    COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/tfpsacrypto.lib obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedx509.lib   obj\\${CMAKE_BUILD_TYPE}
 	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedtls.lib    obj\\${CMAKE_BUILD_TYPE}
 
