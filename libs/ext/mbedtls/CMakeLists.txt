@@ -24,73 +24,95 @@
 
 # if adding mbedtls to our source tree:
 # git clone --branch v4.2.0 --single-branch --depth=1 --recurse-submodules  https://github.com/Mbed-TLS/mbedtls.git
-# 	message( "Building local copy ext/mbedtls..." )
-# 	set(MBEDTLS_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls/configs/config-thread.h")
-# 	set(TF_PSA_CRYPTO_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls/configs/crypto-config-thread.h")
+#     message( "Building local copy ext/mbedtls..." )
+#     set(MBEDTLS_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls/configs/config-thread.h")
+#     set(TF_PSA_CRYPTO_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/mbedtls/configs/crypto-config-thread.h")
 
 # building mbedtls out of our source:
 set( MBEDTLS_URL "https://github.com/Mbed-TLS/mbedtls.git")
-#set( MBEDTLS_TAG "v4.2.0")
-set( MBEDTLS_TAG "v3.2.1")
+set( MBEDTLS_TAG "v4.2.0")
+#set( MBEDTLS_TAG "v3.2.1")
+
+if ( WIN32 )
+
+    set( SETUP_PY ${Python3_EXECUTABLE} -m pip install jinja2 jsonschema )
+    set( PY_EXECUTABLE_OVERRIDE )
+
+else()
+
+    set( VENV ${CMAKE_CURRENT_BINARY_DIR}/.venv )
+    set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv ${VENV} &&
+         source ${VENV}/bin/activate &&
+         ${VENV}/bin/python -m pip install jinja2 jsonschema
+    )
+    set( PY_EXECUTABLE_OVERRIDE -DPython3_EXECUTABLE=${VENV}/bin/python )
+
+endif()
 
 include (ExternalProject)
-ExternalProject_Add( MBEDTLS
-	PREFIX ${CMAKE_BINARY_DIR}/libs/ext/mbedtls # this is where the sources go
-	GIT_REPOSITORY ${MBEDTLS_URL}
-	GIT_TAG ${MBEDTLS_TAG}
-	UPDATE_COMMAND "" # No update as we use specific tag
-	CMAKE_ARGS
-	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
-	-DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
-	-DCMAKE_INSTALL_INCLUDEDIR:PATH=include
-	-DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
-	-DENABLE_TESTING=OFF
-	-DENABLE_PROGRAMS=OFF
-	-DCMAKE_INSTALL_LIBDIR:PATH=${MBEDTLS_LIBDIR}
-	-DMBEDTLS_FATAL_WARNINGS:STRING=OFF
+ExternalProject_Add( BUILD_MBEDTLS
+    PREFIX ${CMAKE_BINARY_DIR}/libs/ext/mbedtls # this is where the sources go
+    GIT_REPOSITORY ${MBEDTLS_URL}
+    GIT_TAG ${MBEDTLS_TAG}
+    UPDATE_COMMAND ${SETUP_PY}
+    CMAKE_ARGS
+    # Cmake settings
+    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+    -DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_BINARY_DIR}
+    -DCMAKE_INSTALL_INCLUDEDIR:PATH=include
+    -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
+    -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+    -DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
+    -DCMAKE_INSTALL_LIBDIR:PATH=${MBEDTLS_LIBDIR}
 
-	# -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
-	-DMSVC_STATIC_RUNTIME=ON
+    # Mbedtls-specific Cmake options
+    -DENABLE_TESTING=OFF
+    -DENABLE_PROGRAMS=OFF
+    -DMBEDTLS_FATAL_WARNINGS:STRING=OFF
+    -DGEN_FILES=ON
 
-	# -DCMAKE_BUILD_TYPE:STRING=Release
-	-DCMAKE_BUILD_TYPE:STRING=${CMAKE_BUILD_TYPE}
-	#TODO: MULTI_CONFIG
+    # Windows needs
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>
+    -DMSVC_STATIC_RUNTIME=ON
 
-	#-DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"
+    # on POSIX, make sure Python is taken from our virtual environment
+    ${PY_EXECUTABLE_OVERRIDE}
 
-	#INSTALL_COMMAND ""
+    #-DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
+    #-DCMAKE_BUILD_TYPE:STRING=Release
+    #INSTALL_COMMAND ""
 )
 
 # collect all object files in one place
 if (NOT WIN32)
-add_custom_target(combine_mbedtls ALL
+add_custom_target(MBEDTLS ALL
 
-	# extract object files
-	COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedcrypto.a
-	COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedx509.a
-	COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedtls.a
+    # extract object files
+    COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedcrypto.a
+    COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedx509.a
+    COMMAND ar -x ${MBEDTLS_LIBDIR}/libmbedtls.a
 
-	# avoid name conflicts with our object files
-	COMMAND rm -f mbedtls_*.c.o # remove old object files first
-	COMMAND ls -1 *.c.o | xargs -I{} mv {} mbedtls_{}
+    # avoid name conflicts with our object files
+    COMMAND rm -f mbedtls_*.c.o # remove old object files first
+    COMMAND ls -1 *.c.o | xargs -I{} mv {} mbedtls_{}
 
-	WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
-	DEPENDS MBEDTLS
+    WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
+    DEPENDS BUILD_MBEDTLS
 )
 else()
-add_custom_target(combine_mbedtls ALL
+add_custom_target(MBEDTLS ALL
 
-	# extract object files
-	COMMAND cmd /C if exist obj\\${CMAKE_BUILD_TYPE} rmdir /S /Q obj\\${CMAKE_BUILD_TYPE}
-	COMMAND cmd /C mkdir obj\\${CMAKE_BUILD_TYPE}
-	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedcrypto.lib obj\\${CMAKE_BUILD_TYPE}
-	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedx509.lib   obj\\${CMAKE_BUILD_TYPE}
-	COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedtls.lib    obj\\${CMAKE_BUILD_TYPE}
+    # extract object files
+    COMMAND cmd /C if exist obj\\${CMAKE_BUILD_TYPE} rmdir /S /Q obj\\${CMAKE_BUILD_TYPE}
+    COMMAND cmd /C mkdir obj\\${CMAKE_BUILD_TYPE}
+    COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/tfpsacrypto.lib obj\\${CMAKE_BUILD_TYPE}
+    COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedx509.lib   obj\\${CMAKE_BUILD_TYPE}
+    COMMAND cmd /C ${CMAKE_CURRENT_SOURCE_DIR}/combine_mbedtls.bat ${MBEDTLS_LIBDIR}/mbedtls.lib    obj\\${CMAKE_BUILD_TYPE}
 
-	COMMAND LIB /VERBOSE /OUT:$<$<CONFIG:Debug>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG}>$<$<CONFIG:Release>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE}>\\vdb_mbedtls.lib obj\\${CMAKE_BUILD_TYPE}\\*.obj
+    COMMAND LIB /VERBOSE /OUT:$<$<CONFIG:Debug>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_DEBUG}>$<$<CONFIG:Release>:${CMAKE_LIBRARY_OUTPUT_DIRECTORY_RELEASE}>\\vdb_mbedtls.lib obj\\${CMAKE_BUILD_TYPE}\\*.obj
 
-	WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
-	DEPENDS MBEDTLS
+    WORKING_DIRECTORY ${MBEDTLS_LIBDIR}
+    DEPENDS BUILD_MBEDTLS
 )
 
 endif()

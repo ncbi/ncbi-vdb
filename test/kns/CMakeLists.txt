@@ -76,9 +76,9 @@ if (NOT WIN32)
 
     find_program( NODEJS_EXECUTABLE NAMES node nodejs PATHS /usr/bin )
     if(NODEJS_EXECUTABLE)
-        add_test( NAME Test_KNS_mutual_authentication
-            COMMAND test-mutual-auth.sh ${CMAKE_TEST_OUTPUT_DIRECTORY}
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test-mutual-auth )
+        add_test( NAME Test_KNS_mutual-authentication
+                COMMAND test-mutual-auth.sh ${CMAKE_TEST_OUTPUT_DIRECTORY}
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test-mutual-auth )
     endif()
 
 endif()

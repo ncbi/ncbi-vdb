@@ -37,33 +37,64 @@
 
 #include "../kns/http-priv.h" /* KClientHttpRequestGetBody */
 
+//#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include <mbedtls/base64.h> /* mbedtls_base64_encode */
-#include <mbedtls/md.h> /* mbedtls_md_hmac */
-#include "mbedtls/sha256.h" /* mbedtls_sha256 */
+#include <psa/crypto.h>
+#include <mbedtls/psa_util.h>   /* mbedtls_md_psa_alg_from_type */
+
 
 #include "aws-priv.h" /* AWSDoAuthentication */
 #include "cloud-priv.h" /* struct AWS */
 
 /* use mbedtls to generate HMAC_SHA1 */
+/* HMAC-SHA1 of "input" with "key"; "output" must have room for 20 bytes
+   (PSA_HASH_LENGTH ( PSA_ALG_SHA_1 )). */
 static rc_t HMAC_SHA1(
     const char *key,
     const char *input,
     unsigned char *output)
 {
-    int ret = 0;
+    psa_status_t status;
+    mbedtls_svc_key_id_t key_id = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_key_attributes_t attrs = PSA_KEY_ATTRIBUTES_INIT;
+    const psa_algorithm_t alg = PSA_ALG_HMAC ( PSA_ALG_SHA_1 );
+    const unsigned char zero = 0;
+    size_t olen = 0;
 
-    const mbedtls_md_info_t *md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA1);
-
+    const unsigned char * k = ( const unsigned char * ) key;
     size_t keylen = string_measure(key, NULL);
     size_t ilen = string_measure(input, NULL);
 
-    ret = mbedtls_md_hmac(md_info, (unsigned char *)key, keylen,
-        (unsigned char *)input, ilen, output);
+    /* PSA refuses to import an empty key. An empty HMAC key is zero-padded
+       to the block size anyway, so a single zero byte gives the same result. */
+    if ( keylen == 0 )
+    {
+        k = &zero;
+        keylen = 1;
+    }
 
-    return ret == 0
+    /* safe to call more than once */
+    status = psa_crypto_init();
+    if ( status == PSA_SUCCESS )
+    {
+        psa_set_key_type ( &attrs, PSA_KEY_TYPE_HMAC );
+        psa_set_key_usage_flags ( &attrs, PSA_KEY_USAGE_SIGN_MESSAGE );
+        psa_set_key_algorithm ( &attrs, alg );
+
+        status = psa_import_key ( &attrs, k, keylen, &key_id );
+        psa_reset_key_attributes ( &attrs );
+    }
+    if ( status == PSA_SUCCESS )
+    {
+        status = psa_mac_compute ( key_id, alg,
+            ( const unsigned char * ) input, ilen,
+            output, PSA_HASH_LENGTH ( PSA_ALG_SHA_1 ), &olen );
+        psa_destroy_key ( key_id );
+    }
+
+    return ( status == PSA_SUCCESS && olen == PSA_HASH_LENGTH ( PSA_ALG_SHA_1 ) )
         ? 0 : RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
 }
-
 /* Encode a buffer into base64 format */
 static rc_t Base64(
     const unsigned char *src, size_t slen,
@@ -358,8 +389,16 @@ rc_t CalculateSHA256Hash(
 {
     int i = 0;
 
-    unsigned char output[32] = "";
-    rc_t rc = mbedtls_sha256(input, input_len, output, 0);
+    unsigned char output[PSA_HASH_LENGTH ( PSA_ALG_SHA_256 )] = "";
+    size_t output_len = 0;
+    rc_t rc;
+
+    /* safe to call more than once */
+    psa_status_t status = psa_crypto_init();
+    if ( status == PSA_SUCCESS )
+        status = psa_hash_compute ( PSA_ALG_SHA_256, input, input_len,
+                                    output, sizeof output, &output_len );
+    rc = ( status == PSA_SUCCESS && output_len == sizeof output ) ? 0 : -1;
 
     for (i = 0; rc == 0 && i < 32; ++i)
         rc = string_printf(hash + i * 2, 3, NULL, "%02x", output[i]);
@@ -393,12 +432,56 @@ rc_t BuildStringToSign(const char* requestDateTime,
     return rc;
 }
 
+/* HMAC of "input" with "key" using the hash described by md_info
+   (SHA-256 for the callers of this function). "output" must have room for
+   mbedtls_md_get_size ( md_info ) bytes, 32 for SHA-256. */
 rc_t HMAC_SHA256(const mbedtls_md_info_t* md_info,
     const unsigned char* key, size_t keylen,
     const char* input, size_t ilen, unsigned char* output)
 {
-    return mbedtls_md_hmac(md_info, key, keylen,
-        (const unsigned char* )input, ilen, output);
+    psa_status_t status;
+    mbedtls_svc_key_id_t key_id = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_key_attributes_t attrs = PSA_KEY_ATTRIBUTES_INIT;
+    const unsigned char zero = 0;
+    size_t olen = 0;
+    size_t expected;
+    psa_algorithm_t alg;
+
+    if ( md_info == NULL )
+        return MBEDTLS_ERR_MD_BAD_INPUT_DATA;
+
+    /* translate md_info -> PSA hash algorithm */
+    alg = PSA_ALG_HMAC ( mbedtls_md_psa_alg_from_type ( mbedtls_md_get_type ( md_info ) ) );
+    expected = mbedtls_md_get_size ( md_info );
+
+    /* PSA refuses to import an empty key. An empty HMAC key is zero-padded
+       to the block size anyway, so a single zero byte gives the same result. */
+    if ( keylen == 0 || key == NULL )
+    {
+        key = &zero;
+        keylen = 1;
+    }
+
+    /* safe to call more than once */
+    status = psa_crypto_init();
+    if ( status == PSA_SUCCESS )
+    {
+        psa_set_key_type ( &attrs, PSA_KEY_TYPE_HMAC );
+        psa_set_key_usage_flags ( &attrs, PSA_KEY_USAGE_SIGN_MESSAGE );
+        psa_set_key_algorithm ( &attrs, alg );
+
+        status = psa_import_key ( &attrs, key, keylen, &key_id );
+        psa_reset_key_attributes ( &attrs );
+    }
+    if ( status == PSA_SUCCESS )
+    {
+        status = psa_mac_compute ( key_id, alg,
+            ( const unsigned char * ) input, ilen,
+            output, expected, &olen );
+        psa_destroy_key ( key_id );
+    }
+
+    return ( status == PSA_SUCCESS && olen == expected ) ? 0 : -1;
 }
 
 /* Calculate the signature for SigV4 for a signed AWS API request.
