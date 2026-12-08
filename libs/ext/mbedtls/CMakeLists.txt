@@ -41,10 +41,7 @@ if ( WIN32 )
 else()
 
     set( VENV ${CMAKE_CURRENT_BINARY_DIR}/.venv )
-    set( SETUP_PY pwd && ${Python3_EXECUTABLE} -m venv ${VENV} &&
-         source ${VENV}/bin/activate &&
-         ${VENV}/bin/python -m pip install jinja2 jsonschema
-    )
+    set( SETUP_PY bash -c "pwd && ${Python3_EXECUTABLE} -m venv ${VENV} && source ${VENV}/bin/activate && ${VENV}/bin/python -m pip install jinja2 jsonschema" )
     set( PY_EXECUTABLE_OVERRIDE -DPython3_EXECUTABLE=${VENV}/bin/python )
 
 endif()
