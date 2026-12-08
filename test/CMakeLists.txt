@@ -40,8 +40,8 @@ set( ADDITIONAL_LIBS "" )
 # for the tests that link against libncbi-[w]vdb
 if( WIN32 )
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /ENTRY:wmainCRTStartup")
-    set( COMMON_LIBS_READ  ncbi-vdb Ws2_32 Crypt32 )
-    set( COMMON_LIBS_WRITE ncbi-wvdb Ws2_32 Crypt32 )
+    set( COMMON_LIBS_READ  ncbi-vdb Ws2_32 Crypt32 bcrypt )
+    set( COMMON_LIBS_WRITE ncbi-wvdb Ws2_32 Crypt32 bcrypt )
     add_link_options( /INCREMENTAL:NO )
 
 else()
