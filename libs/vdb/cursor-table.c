@@ -44,6 +44,8 @@
 #undef SKONST
 #include "blob-priv.h"
 
+#include "../kdb/common-db-priv.h"
+
 #include <vdb/cursor.h>
 #include <vdb/table.h>
 #include <vdb/vdb-priv.h>
@@ -139,6 +141,8 @@ static rc_t VTableCursorOpenColumn ( const VTableCursor *cself, VColumn *col, bo
  */
 rc_t VTableCursorWhack ( const VCURSOR_IMPL * p_self )
 {
+    rc_t rc = 0;
+
     VCURSOR_IMPL * self = ( VCURSOR_IMPL * ) p_self;
     if ( self -> cache_curs )
     {
@@ -156,10 +160,11 @@ rc_t VTableCursorWhack ( const VCURSOR_IMPL * p_self )
     { /* some references from the base class may dangle if we Sever() before VCursorWhackInt() is done */
 	    const VTable * tbl = self -> tbl;
 		VCursorWhackInt ( & self -> dad );
+		rc = GET_DB_FAILURE ();
 		VTableSever ( tbl );
 	}
 
-    return 0;
+    return rc;
 }
 
 /* Make - PRIVATE
