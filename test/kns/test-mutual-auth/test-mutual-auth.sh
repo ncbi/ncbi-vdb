@@ -67,7 +67,7 @@ sleep 1 # give the server time to initialize
 
 # curl test
 #echo "curl -s --cacert ${CA}/ca.crt --key ${CLIENT}/pk_key --cert ${CLIENT}/signed_cert https://localhost:3000 >>$TEST_LOG"
-curl -s --cacert ${CA}/ca.crt --key ${CLIENT}/client.key --cert ${CLIENT}/signed_cert https://localhost:3000 >>$TEST_LOG || { echo "****** curl test failed" >&2; kill ${SERVER_PID}; exit 1; }
+curl -s --cacert ${CA}/ca.crt --key ${CLIENT}/client.key --cert ${CLIENT}/signed_cert https://localhost:3000 >>$TEST_LOG || { echo "****** curl test failed" >&2; cat $TEST_LOG >&2; kill ${SERVER_PID}; exit 1; }
 
 # add certificate authority's certificate to test konfig as trusted
 echo -n "/tls/ca.crt/test = \"" > ${KFG}
