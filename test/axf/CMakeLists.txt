@@ -43,12 +43,10 @@ endif()
 if(NOT WIN32)
   AddExecutableTest (
     Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
-endif()
 
-# Ensure slow-spawner is built before running tests
-add_dependencies(Test_Axf_refload slow-spawner)
-
-if(WIN32)
+  # Ensure slow-spawner is built before running tests
+  add_dependencies(Test_Axf_refload slow-spawner)
+else()
     AddExecutableTest( Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS};slow-spawner" )
     if(MSVC)
         target_link_options(Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
