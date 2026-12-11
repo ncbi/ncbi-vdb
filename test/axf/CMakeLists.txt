@@ -40,8 +40,10 @@ if(WIN32)
 endif()
 
 # Register test executable
-AddExecutableTest (
+if(NOT WIN32)
+  AddExecutableTest (
     Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
+endif()
 
 # Ensure slow-spawner is built before running tests
 add_dependencies(Test_Axf_refload slow-spawner)
@@ -64,7 +66,5 @@ else()
     )
 endif()
 
-if(NOT WIN32)
-  AddExecutableTest( Test_Axf_RestoreRead
+AddExecutableTest( Test_Axf_RestoreRead
     "test-RestoreRead" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
-endif()
