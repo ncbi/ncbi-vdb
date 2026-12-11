@@ -217,7 +217,9 @@ __attribute__((used)) static struct {
 
 #else /* Linux / POSIX */
 
-//#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
