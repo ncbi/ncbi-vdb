@@ -64,7 +64,7 @@ else()
     )
 endif()
 
-if(not WIN32)
+if(NOT WIN32)
   AddExecutableTest( Test_Axf_RestoreRead
     "test-RestoreRead" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
 endif()
