@@ -590,12 +590,11 @@ static rc_t load(  Object *result
         result->bases = bases;
         result->length = (unsigned)baseCount;
         result->async = RefSeqAsyncLoadInfoMake(curs, rowRange, info + 1, &rc);
+        result->reader = readNormalIncomplete;
         if (rc == 0) {
             rc = KThreadMake(&result->th, run_load_thread, result);
-            if (rc == 0) {
-                result->reader = readNormalIncomplete;
+            if (rc == 0)
                 return 0;
-            }
         }
         RefSeqFree(result);
     }
