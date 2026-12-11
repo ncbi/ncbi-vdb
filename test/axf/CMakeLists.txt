@@ -39,29 +39,34 @@ if(WIN32)
     target_link_libraries(slow-spawner PRIVATE psapi)
 endif()
 
-# Register test executable
-if(NOT WIN32)
+# Register test executable and wire up slow-spawner per platform
+if(WIN32)
+    AddExecutableTest( Test_Axf_refload
+    "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS};slow-spawner" )
+    if(MSVC)
+        target_link_options(
+            Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
+    else()
+        target_link_options(
+            Test_Axf_refload PRIVATE "-Wl,--undefined=slow_spawner_init")
+    endif()
+else()
   AddExecutableTest (
     Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
 
   # Ensure slow-spawner is built before running tests
   add_dependencies(Test_Axf_refload slow-spawner)
-else()
-    AddExecutableTest( Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS};slow-spawner" )
-    if(MSVC)
-        target_link_options(Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
-    else()
-        target_link_options(Test_Axf_refload PRIVATE "-Wl,--undefined=slow_spawner_init")
-    endif()
-# Attach the platform-specific preload variable to CTest
-elseif(APPLE)
-    set_tests_properties( Test_Axf_refload PROPERTIES
-        ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:slow-spawner>"
-    )
-else()
-    set_tests_properties( Test_Axf_refload PROPERTIES
-        ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:slow-spawner>"
-    )
+
+  # Attach the platform-specific preload variable to CTest
+  if(APPLE)
+        set_tests_properties( Test_Axf_refload PROPERTIES
+            ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:slow-spawner>"
+        )
+  else()
+        set_tests_properties( Test_Axf_refload PROPERTIES
+            ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:slow-spawner>"
+        )
+  endif()
 endif()
 
 AddExecutableTest( Test_Axf_RestoreRead
