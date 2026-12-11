@@ -32,4 +32,41 @@ else()
     set_source_files_properties(test-RestoreRead PROPERTIES COMPILE_FLAGS "/wd5039")
 endif()
 
-AddExecutableTest( Test_Axf_RestoreRead "test-RestoreRead" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
+# Build slow-spawner (.dylib on macOS, .so on Linux)
+add_library(slow-spawner SHARED slow-spawner.c)
+
+if(WIN32)
+    target_link_libraries(slow-spawner PRIVATE psapi)
+endif()
+
+# Register test executable
+AddExecutableTest (
+    Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
+
+# Ensure slow-spawner is built before running tests
+add_dependencies(Test_Axf_refload slow-spawner)
+
+if(WIN32)
+    # Force the Windows linker
+    # to include slow-spawner.dll in the test's import table
+    target_link_libraries(Test_Axf_refload PRIVATE slow-spawner)
+    if(MSVC)
+        target_link_options (
+            Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
+    else() # MinGW / Clang on Windows
+        target_link_options (
+            Test_Axf_refload PRIVATE "-Wl,--undefined=slow_spawner_init" )
+    endif()
+# Attach the platform-specific preload variable to CTest
+elseif(APPLE)
+    set_tests_properties( Test_Axf_refload PROPERTIES
+        ENVIRONMENT "DYLD_INSERT_LIBRARIES=$<TARGET_FILE:slow-spawner>"
+    )
+else()
+    set_tests_properties( Test_Axf_refload PROPERTIES
+        ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:slow-spawner>"
+    )
+endif()
+
+AddExecutableTest( Test_Axf_RestoreRead
+    "test-RestoreRead" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS}" )
