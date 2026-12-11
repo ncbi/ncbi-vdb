@@ -47,15 +47,11 @@ AddExecutableTest (
 add_dependencies(Test_Axf_refload slow-spawner)
 
 if(WIN32)
-    # Force the Windows linker
-    # to include slow-spawner.dll in the test's import table
-    target_link_libraries(Test_Axf_refload PRIVATE slow-spawner)
+    AddExecutableTest( Test_Axf_refload "test-refload" "${COMMON_LIBS_READ};${ADDITIONAL_LIBS};slow-spawner" )
     if(MSVC)
-        target_link_options (
-            Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
-    else() # MinGW / Clang on Windows
-        target_link_options (
-            Test_Axf_refload PRIVATE "-Wl,--undefined=slow_spawner_init" )
+        target_link_options(Test_Axf_refload PRIVATE "/INCLUDE:slow_spawner_init")
+    else()
+        target_link_options(Test_Axf_refload PRIVATE "-Wl,--undefined=slow_spawner_init")
     endif()
 # Attach the platform-specific preload variable to CTest
 elseif(APPLE)
