@@ -458,7 +458,7 @@ unsigned RefSeq_getBases(Object const * self, uint8_t *const dst, unsigned const
     while ((atomic_read(rwl) & 1) != 0)
         ;
     /* the state has been updated; use the new state */
-    if (self->async == NULL) {
+    if (atomic_read_ptr((atomic_ptr_t*)(&self->async)) == NULL) {
         rc_t const rc = cleanUpAsyncThread(self);
         if (rc) return rc;
     }
@@ -590,8 +590,8 @@ static rc_t load(  Object *result
         result->bases = bases;
         result->length = (unsigned)baseCount;
         result->async = RefSeqAsyncLoadInfoMake(curs, rowRange, info + 1, &rc);
-        result->reader = readNormalIncomplete;
         if (rc == 0) {
+            result->reader = readNormalIncomplete;
             rc = KThreadMake(&result->th, run_load_thread, result);
             if (rc == 0)
                 return 0;
