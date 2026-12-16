@@ -98,7 +98,7 @@ static rc_t Base64(
         rc = RC(rcCloud, rcUri, rcEncoding, rcString, rcInsufficient);
     else
     {
-        memcpy(dst, result.data, result.size);
+        memmove(dst, result.data, result.size);
         dst[result.size] = 0; /* ensure NUL termination */
     }
 

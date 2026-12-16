@@ -183,7 +183,7 @@ enum
     es_aes_key,
     es_md,
     es_aes,
-    
+
     es_invalid,
     es_last_valid = es_invalid - 1
 };
@@ -327,7 +327,7 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
             /* capture the input as "pt" plaintext region */
             STATUS ( STAT_GEEK, "%s - capturing plaintext region\n", __func__ );
             RgnInit ( & pt, ( void * ) in, in_bytes );
-            
+
             /* initialize entropy and prng */
             STATUS ( STAT_PRG, "%s - initializing entropy\n", __func__ );
             rc = EncryptStuffAdvance ( & s, es_entropy );
@@ -405,7 +405,7 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
                     rc = RC ( rcKrypto, rcBlob, rcEncrypting, rcBuffer, rcInsufficient );
                     break;
                 }
-                memcpy ( esk, ct_datum.data, ct_datum.size );
+                memmove ( esk, ct_datum.data, ct_datum.size );
                 esk_size = ct_datum.size;
                 gnutls_free ( ct_datum.data );
             }
@@ -661,7 +661,7 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
 #else
             rc = CALL_MBEDTLS ( mbedtls_md_hmac_finish, ( & s . md, digest . p ) );
 #endif
-            
+
         } while ( false );
 
         EncryptStuffWhack ( & s );
@@ -670,7 +670,7 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
     /* ANY sort of an error means whack the output */
     if ( rc != 0 )
         KDataBufferWipeNWhack ( out );
-    
+
     return rc;
 }
 
@@ -705,7 +705,7 @@ enum
     ds_aes_key,
     ds_md,
     ds_aes,
-    
+
     ds_invalid,
     ds_last_valid = ds_invalid - 1
 };
@@ -844,7 +844,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
             /* capture input as a Rgn, even casting away const... */
             STATUS ( STAT_GEEK, "%s - capturing input as Rgn\n", __func__ );
             RgnInit ( & ib, ( void * ) in, in_bytes );
-            
+
             /* initialize entropy and prng */
             STATUS ( STAT_PRG, "%s - initializing entropy\n", __func__ );
             rc = DecryptStuffAdvance ( & s, ds_entropy );
@@ -935,7 +935,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 break;
             }
 #endif
-            
+
             /* this is a noop - manually initialized next */
             rc = DecryptStuffAdvance ( & s, ds_aes_key );
             if ( rc != 0 )
@@ -1041,7 +1041,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcInsufficient );
                 break;
             }
-            
+
             /* adjust output */
             STATUS ( STAT_PRG, "%s - adjusting output buffer to remove padding\n", __func__ );
             pt . s -= iv [ sizeof iv - 1 ] & 0xF;
@@ -1192,7 +1192,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
     /* ANY sort of an error means whack the output */
     if ( rc != 0 )
         KDataBufferWipeNWhack ( out );
-    
+
     return rc;
 }
 

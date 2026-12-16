@@ -342,7 +342,7 @@ const String ** output)
                 {
                     StringInit(out, (char*)out + sizeof(String),
                         (size_t)sig_data.size, (uint32_t)sig_data.size);
-                    memcpy((char*)out->addr, sig_data.data, sig_data.size);
+                    memmove((char*)out->addr, sig_data.data, sig_data.size);
                     *output = out;
                 }
                 else
