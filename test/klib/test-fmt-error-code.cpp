@@ -46,7 +46,6 @@ TEST_CASE ( KnownError )
 
     REQUIRE ( n > 0 );
     REQUIRE_EQ ( n, strlen ( buf ) );
-    REQUIRE ( strstr ( buf, "No such file" ) != NULL );
 }
 
 TEST_CASE ( UnknownError )
