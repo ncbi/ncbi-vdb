@@ -1677,7 +1677,7 @@ ZSTDLIB_STATIC_API size_t ZSTD_mergeBlockDelimiters(ZSTD_Sequence* sequences, si
  * @return : final compressed size, or a ZSTD error code.
  */
 ZSTDLIB_STATIC_API size_t
-ZSTD_compressSequences(ZSTD_CCtx* cctx,
+ZSTD_compress Sequences(ZSTD_CCtx* cctx,
                        void* dst, size_t dstCapacity,
                  const ZSTD_Sequence* inSeqs, size_t inSeqsSize,
                  const void* src, size_t srcSize);
