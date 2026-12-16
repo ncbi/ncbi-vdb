@@ -247,7 +247,7 @@ include(CheckIncludeFileCXX)
 #-----------------------------------------------------------------------------
 # GnuTLS - optional alternative to mbedtls for the TLS/crypto backends.
 # Opt in with: -DUSE_GNUTLS=ON (requires pkg-config and GnuTLS development files).
-option( USE_GNUTLS "Use GnuTLS instead of mbedtls as the TLS/crypto backend" OFF )
+option( USE_GNUTLS "Use GnuTLS instead of mbedtls as the TLS/crypto backend" ON )
 set( GNUTLS_LIBS "" )
 if( USE_GNUTLS )
     find_package( PkgConfig QUIET )

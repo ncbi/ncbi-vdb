@@ -22,6 +22,9 @@
 #
 # ===========================================================================
 
-add_subdirectory(mbedtls)
+if ( mbedtls )
+    add_subdirectory(mbedtls)
+endif()
+
 add_subdirectory(zstd)
 add_subdirectory(bzip2)

@@ -284,19 +284,27 @@ const String ** output)
     }
 
     /* 2. generate the checksum */
-    ret = gnutls_hash_fast(GNUTLS_DIG_SHA256, input,
-        string_measure(input, NULL), checksum);
-    if (ret < 0)
+    size_t hash_size = gnutls_hash_get_len(GNUTLS_DIG_SHA256);
+    if (hash_size == 0 || hash_size > sizeof checksum)
     {
-        TRACE("gnutls_hash_fast = -%#.4X\n", -ret);
         rc = RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+    }
+    else
+    {
+        ret = gnutls_hash_fast(GNUTLS_DIG_SHA256, input,
+            string_measure(input, NULL), checksum);
+        if (ret < 0)
+        {
+            TRACE("gnutls_hash_fast = -%#.4X\n", -ret);
+            rc = RC(rcCloud, rcUri, rcInitializing, rcEncryption, rcFailed);
+        }
     }
 
     /* 3. compute the signature */
     if (rc == 0)
     {
         hash_data.data = checksum;
-        hash_data.size = (unsigned int)sizeof checksum;
+        hash_data.size = hash_size;
         sig_data.data = NULL;
         sig_data.size = 0;
 
