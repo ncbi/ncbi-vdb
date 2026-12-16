@@ -450,7 +450,7 @@ message( "RUN_SANITIZER_TESTS: ${RUN_SANITIZER_TESTS}" )
 
 endif(NOT _NCBIVDB_CFG_PACKAGING)
 
-if( NOT HAVE_MBEDTLS_F )
-	message( "Using local mbedtls headers from interfaces/ext/mbedtls" )
-	include_directories( interfaces/ext/mbedtls )
-endif()
+# if( NOT HAVE_MBEDTLS_F )
+# 	message( "Using local mbedtls headers from interfaces/ext/mbedtls" )
+# 	include_directories( interfaces/ext/mbedtls )
+# endif()
