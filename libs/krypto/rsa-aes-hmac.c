@@ -613,8 +613,8 @@ rc_t RsaAesHmacEncryptInt ( KDataBuffer * out,
                 assert ( sizeof kdf_buf == digest . s + sizeof s . sk );
                 for ( i = 0; i < 8 * 1024; ++ i )
                 {
-                    memcpy ( kdf_buf, digest . p, digest . s );
-                    memcpy ( kdf_buf + digest . s, s . sk, sizeof s . sk );
+                    memmove ( kdf_buf, digest . p, digest . s );
+                    memmove ( kdf_buf + digest . s, s . sk, sizeof s . sk );
                     gnutls_hash_fast ( GNUTLS_DIG_SHA256,
                         kdf_buf, sizeof kdf_buf, digest . p );
                 }
@@ -962,7 +962,7 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                     rc = RC ( rcKrypto, rcBlob, rcDecrypting, rcData, rcCorrupt );
                     break;
                 }
-                memcpy ( s . sk, pt_datum.data, pt_datum.size );
+                memmove ( s . sk, pt_datum.data, pt_datum.size );
                 sk_size = pt_datum.size;
                 gnutls_free ( pt_datum.data );
             }
@@ -1078,8 +1078,8 @@ rc_t RsaAesHmacDecryptInt ( KDataBuffer * out,
                 assert ( sizeof kdf_buf == sizeof s . digest + sizeof s . sk );
                 for ( i = 0; i < 8 * 1024; ++ i )
                 {
-                    memcpy ( kdf_buf, s . digest, sizeof s . digest );
-                    memcpy ( kdf_buf + sizeof s . digest, s . sk, sizeof s . sk );
+                    memmove ( kdf_buf, s . digest, sizeof s . digest );
+                    memmove ( kdf_buf + sizeof s . digest, s . sk, sizeof s . sk );
                     gnutls_hash_fast ( GNUTLS_DIG_SHA256,
                         kdf_buf, sizeof kdf_buf, s . digest );
                 }
