@@ -28,6 +28,7 @@
 
 #include "windex.h"
 #include "trieidx.h"
+#include "common-db-priv.h"
 
 #include <kdb/index.h>
 
@@ -1381,6 +1382,12 @@ rc_t KWTrieIndexPersistProjContig_v2 ( const KWTrieIndex_v2 *self,
             nid = PTrieFind ( tt, & node -> n . key, & pn, NULL, NULL );
             if ( nid == 0 )
                 return RC ( rcDB, rcIndex, rcPersisting, rcTransfer, rcIncomplete );
+            else if ( nid == 0xFFFFFFFF ) {
+                rc_t rc
+                    = RC ( rcDB, rcIndex, rcPersisting, rcIndex, rcExhausted );
+                SET_DB_FAILURE ( rc );
+                return rc;
+            }
         }
 
         /* record nid for i at j */

@@ -51,6 +51,8 @@ set( KDB_SRC
     column-cc
     dbcc-cmn
 
+    common-db
+
     trieval-v1
     trieval-v2
 

@@ -935,7 +935,12 @@ uint32_t PTrieEncodeNodeId7 ( const PTrie *self,
        which is converted to a zero-based byte offset
        and then added to a one-based node id, resulting
        in a one-based composite node id */
-    return ( id << 2 ) + btid;
+
+    uint64_t u6 = (sz_t << 2) + btid;
+    uint32_t u3 = (id   << 2) + btid;
+    if (u3 != u6)
+        return 0xFFFFFFFF; /* index overflow */
+    return u3;
 }
 
 static
@@ -1799,6 +1804,8 @@ LIB_EXPORT uint32_t CC PTrieFind ( const PTrie *self, const String *item, PTNode
                     uint32_t btid = PBSTreeFind ( trans -> vals, & btnode, & key, cmp, data );
                     if ( btid != 0 )
                     {
+                        uint32_t id = 0;
+
                         /* grab the data */
                         rtn -> data . addr = btnode . data . addr;
                         rtn -> data . size = btnode . data . size;
@@ -1807,8 +1814,10 @@ LIB_EXPORT uint32_t CC PTrieFind ( const PTrie *self, const String *item, PTNode
                         rtn -> internal = self;
 
                         /* set an id */
-                        rtn -> id = PTrieEncodeNodeId ( self,
-                            trans -> tid, btid );
+                        id = PTrieEncodeNodeId ( self, trans -> tid, btid );
+                        if ( id == 0xFFFFFFFF )
+                            return id;
+                        rtn -> id = id;
 
                         /* adjust the data block for internal keys */
                         if ( ! self -> ext_keys )
