@@ -29,7 +29,7 @@ endif()
 
 add_subdirectory ( bzip2 ) # TODO: RETRIEVE from the Internet
 
-if( NOT HAVE_MBEDTLS_F )
+if( NOT USE_GNUTLS AND NOT HAVE_MBEDTLS_F )
 	message( "Building local copy ext/mbedtls..." )
 	add_subdirectory ( mbedtls )
 endif()
