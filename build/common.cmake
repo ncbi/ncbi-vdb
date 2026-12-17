@@ -90,7 +90,7 @@ function( ExportStatic name install )
         return()
     endif()
     # the output goes to .../lib
-    if( SINGLE_CONFIG )
+    if( NOT WIN32 )
         # make the output name versioned, create all symlinks
         set_target_properties( ${name} PROPERTIES
             ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_LIBRARY_OUTPUT_DIRECTORY} )
@@ -137,7 +137,7 @@ function(MakeLinksShared target name install)
         return()
     endif()
     set_target_properties( ${target} PROPERTIES OUTPUT_NAME ${name} )
-    if( SINGLE_CONFIG )
+    if( NOT WIN32 )
         if( ${OS} STREQUAL "mac" )
             set( LIBSUFFIX ".${VERSION}.${SHLX}" )
             set( MAJLIBSUFFIX ".${MAJVERS}.${SHLX}" )

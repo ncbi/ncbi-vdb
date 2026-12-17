@@ -237,10 +237,6 @@ else()
     add_compile_definitions( NDEBUG )
 endif()
 
-if ( SINGLE_CONFIG )
-    message("CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
-endif()
-
 # link tests statically by default
 set(DYNAMIC_LINK "OFF" CACHE STRING "If set to ON, use dynamic linking for test projects")
 
@@ -392,7 +388,7 @@ include( ${CMAKE_CURRENT_SOURCE_DIR}/build/common.cmake )
 # installation
 
 if(NOT _NCBIVDB_CFG_PACKAGING)
-if ( SINGLE_CONFIG )
+if ( NOT WIN32 )
     install( SCRIPT CODE
         "execute_process(COMMAND /bin/bash -c \"${CMAKE_SOURCE_DIR}/build/install-root.sh ${VERSION} ${INST_INCDIR} ${INST_LIBDIR} \" )"
     )
@@ -407,7 +403,7 @@ execute_process( COMMAND sh -c "${CMAKE_CXX_COMPILER} -fsanitize=thread test.cpp
 
 if( ASAN_WORKS EQUAL 0 AND TSAN_WORKS EQUAL 0 )
 
-    if( NOT SINGLE_CONFIG AND RUN_SANITIZER_TESTS )
+    if( MULTI_CONFIG AND RUN_SANITIZER_TESTS )
         message( "RUN_SANITIZER_TESTS (${RUN_SANITIZER_TESTS}) cannot be turned on in a non single config mode - overriding to OFF" )
         set( RUN_SANITIZER_TESTS OFF )
     endif()
@@ -435,7 +431,7 @@ if( ASAN_WORKS EQUAL 0 AND TSAN_WORKS EQUAL 0 )
 
 else()
 
-    message("ASAN suport is not detected. Disabling sanitizer tests.")
+    message("ASAN/TSAN suport is not detected. Disabling sanitizer tests.")
     set( RUN_SANITIZER_TESTS OFF )
     set( RUN_SANITIZER_TESTS_OVERRIDE OFF )
 

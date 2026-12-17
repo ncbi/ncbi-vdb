@@ -132,7 +132,7 @@ public:
 
         THROW_ON_RC( KConfigMake ( &_cfg, dir ) );
 
-        KConfigPrint( _cfg, 0 ); /* for test */
+        //KConfigPrint( _cfg, 0 ); /* for test */
 
         THROW_ON_RC( KDirectoryRelease( dir ) );
     }
