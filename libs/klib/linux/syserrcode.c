@@ -24,19 +24,11 @@
 *
 */
 
-#if _POSIX_C_SOURCE < 200112L
+/* Request at least POSIX.1-2001 so that the system headers declare strerror_r.
+   The strerror_r variant is selected below, after the headers are included. */
+#if !defined(_POSIX_C_SOURCE) || _POSIX_C_SOURCE < 200112L
+#undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200112L
-#endif
-
-#if (_POSIX_C_SOURCE >= 200112L) && !  _GNU_SOURCE
-#else
-  #if ! _GNU_SOURCE
-    /* non-XSI clang? strerror_r is not declared probably */
-    #include <stdlib.h> /* size_t */
-    char *strerror_r(int errnum, char *buf, size_t buflen);
-  #else
-    /* strerror_r is declared by the system headers */
-  #endif
 #endif
 
 #include <errno.h>
@@ -54,41 +46,60 @@
 #include <stdarg.h>
 #include <assert.h>
 
-
-#if (_POSIX_C_SOURCE >= 200112L) && !  _GNU_SOURCE
+/*
+ * strerror_r comes in two incompatible flavors:
+ *   - GNU: returns char *, and may return a pointer to a static string
+ *          without touching the buffer. Only glibc has it, and only when
+ *          _GNU_SOURCE is defined.
+ *   - XSI/POSIX: returns int (0 on success, or an error code).
+ *          Used by musl (always), BSD, macOS, and glibc without _GNU_SOURCE.
+ *
+ * _GNU_SOURCE alone is not enough to pick the GNU flavor: musl accepts
+ * _GNU_SOURCE but still provides only the XSI one. The __GLIBC__ macro is
+ * defined by the glibc headers (included above), so it identifies glibc.
+ */
 size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_code )
 {
-    int res = strerror_r ((int)error_code, buffer, buffer_size);
-
-    if ( res == 0 )
+    /* nothing can be written into an empty buffer */
+    if ( buffer == NULL || buffer_size == 0 )
     {
-        return string_size (buffer);
+        return 0;
     }
+
+    /* keep the buffer a valid string even if strerror_r writes nothing */
+    buffer[0] = '\0';
+
+#if defined(__GLIBC__) && defined(_GNU_SOURCE)
+
+    char *msg = strerror_r ( (int)error_code, buffer, buffer_size );
+
+    /* the glibc guys are sorta strange: the message may live outside of buffer */
+    if ( msg != buffer )
+    {
+        string_copy_measure ( buffer, buffer_size, msg );
+    }
+
+#else
+
+    int res = strerror_r ( (int)error_code, buffer, buffer_size );
 
     if ( res == EINVAL )
     {
-        snprintf( buffer, buffer_size, "The value of errnum (%d) is not a valid error number", (int)error_code );
+        snprintf ( buffer, buffer_size,
+                   "The value of errnum (%d) is not a valid error number",
+                   (int)error_code );
     }
-    if ( res == ERANGE )
+    else if ( res == ERANGE )
     {
-        snprintf( buffer, buffer_size, "Insufficient storage was supplied to contain the error description string: buffer=%p, buffer_size=%ld", buffer, buffer_size );
+        snprintf ( buffer, buffer_size,
+                   "Insufficient storage was supplied to contain the error description string: buffer=%p, buffer_size=%zu",
+                   (void *)buffer, buffer_size );
     }
 
-    return string_size (buffer);
-}
-#else
-size_t KWrtFmt_error_code ( char * buffer, size_t buffer_size, uint32_t error_code )
-{
-    char * pc;
-
-    pc = strerror_r ((int)error_code, buffer, buffer_size);
-
-    /* the glibc guys are sorta strange */
-    if (pc != buffer)
-    {
-        string_copy_measure (buffer, buffer_size, pc);
-        buffer[buffer_size-1] = '\0';
-    }
-    return string_size (buffer);
-}
 #endif
+
+    /* guarantee termination in case of truncation */
+    buffer [ buffer_size - 1 ] = '\0';
+
+    return string_size ( buffer );
+}
