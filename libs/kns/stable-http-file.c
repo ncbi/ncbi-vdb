@@ -745,6 +745,20 @@ rc_t KNSManagerVMakeHttpFileInt(const KNSManager *self,
     return rc;
 }
 
+static
+rc_t KNSManagerMakeHttpFileInt(const KNSManager *self,
+    const KFile **file, struct KStream *conn, ver_t vers, bool reliable,
+    bool need_env_token, bool payRequired, const VPath* path, const char *aUrl,
+    ...)
+{
+    rc_t rc = 0;
+    va_list args;
+    va_start(args, aUrl);
+    rc = KNSManagerVMakeHttpFileInt(self, file, conn,
+        vers, reliable, need_env_token, payRequired, path, aUrl, args);
+    va_end(args);
+    return rc;
+}
 
 /******************************************************************************/
 
@@ -791,8 +805,8 @@ LIB_EXPORT rc_t CC KNSManagerMakeReliableHttpFileVPath(const KNSManager *self,
     VPathGetCeRequired(path, &need_env_token);
     VPathGetPayRequired(path, &payRequired);
 
-    rc = KNSManagerVMakeHttpFileInt(self, file, conn,
-        vers, reliable, need_env_token, payRequired, path, NULL, NULL);
+    rc = KNSManagerMakeHttpFileInt(self, file, conn,
+        vers, reliable, need_env_token, payRequired, path, NULL);
 
     return rc;
 }
