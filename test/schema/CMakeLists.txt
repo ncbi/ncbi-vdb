@@ -41,7 +41,7 @@ AddExecutableTest( Test_SCHEMA_wb-schema-traverse "wb-test-schema-traverse;AST_F
 
 # TODO the following binaries are not unit tests (INT_TOOLS), they should be started not as ctest
 
-if( SINGLE_CONFIG )
+if( NOT WIN32 )
     BuildExecutableForTest( Test_SCHEMA_schema-scan "test-schema-scan" "${LIBS}" )
     add_test( NAME Test_SCHEMA_schema-scan COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test-schema-scan.sh ${CMAKE_TEST_OUTPUT_DIRECTORY}/Test_SCHEMA_schema-scan ${CMAKE_SOURCE_DIR} WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} )
 

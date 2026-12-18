@@ -55,7 +55,7 @@ endif()
 AddExecutableTest( Test_KNS_refresh-expired "HttpFixture;KStableHttpFile;test-refresh-expired-url" "${LIBS}" )
 AddExecutableTest( Test_KNS_timeouts "test-timeouts" "${LIBS}" )
 
-if( SINGLE_CONFIG )
+if( NOT WIN32 )
 
     BuildExecutableForTest( Test_KNS_proxy "test-proxy" "${LIBS}" )
     add_test( NAME Test_KNS_proxy COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test-proxy.sh ${CMAKE_TEST_OUTPUT_DIRECTORY}/Test_KNS_proxy WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} )
