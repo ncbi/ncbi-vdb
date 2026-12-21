@@ -398,7 +398,7 @@ include( ${CMAKE_CURRENT_SOURCE_DIR}/build/common.cmake )
 
 if(NOT _NCBIVDB_CFG_PACKAGING)
 if ( SINGLE_CONFIG )
-    install( SCRIPT CODE
+    install( CODE
         "execute_process(COMMAND /bin/bash -c \"${CMAKE_SOURCE_DIR}/build/install-root.sh ${VERSION} ${INST_INCDIR} ${INST_LIBDIR} \" )"
     )
 endif()
