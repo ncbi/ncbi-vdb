@@ -38,6 +38,7 @@
 #include <klib/status.h>
 #include <klib/text.h>
 #include <klib/vector.h>
+#include <klib/strings.h>
 
 #include <kfg/config.h>
 #include <kapp/vdbapp.h>
@@ -54,6 +55,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <inttypes.h>
 
 #define USE_INLINING   0
 #ifndef USE_OPTFILE
@@ -201,7 +203,6 @@ struct Args
     bool   qalias_replaced;
 #endif
 };
-
 
 /*
  * Whack
@@ -1735,6 +1736,11 @@ const char * log_usage[] =
 static
 const char * no_user_settings_usage[] =
 { "Turn off user-specific configuration.", NULL };
+#if _DEBUGGING
+static
+const char * print_argbits_usage[] =
+{ "Output bitmap report.", NULL };
+#endif
 
     /*  We need dat here
      */
@@ -1859,8 +1865,27 @@ OptDef StandardOptions[]  =
     {   /* OPTION_REPORT is used in klib/report.c */
         OPTION_REPORT          , NULL           , NULL, report_usage,
         OPT_UNLIM, true , false
+    },
+#if _DEBUGGING
+    {
+        OPTION_PRINT_ARGBITS   , NULL           , NULL, print_argbits_usage,
+        OPT_UNLIM, false, false
     }
+#endif
 };
+
+/* true if "name" is one of the options installed by ArgsAddStandardOptions */
+static
+bool IsStandardOptionName(const char* name)
+{
+    size_t i;
+    for (i = 0; i < sizeof(StandardOptions) / sizeof(StandardOptions[0]); ++i)
+    {
+        if (strcmp(StandardOptions[i].name, name) == 0)
+            return true;
+    }
+    return false;
+}
 
 rc_t CC ArgsAddStandardOptions(Args * self)
 {
@@ -1871,7 +1896,7 @@ rc_t CC ArgsAddStandardOptions(Args * self)
 
 static rc_t ArgsMakeStandardOptions_int(Args** pself, char const *const argv0)
 {
-    Args * self;
+    Args * self = NULL;
     rc_t rc;
 
     rc = ArgsMake_int(&self, argv0);
@@ -2069,6 +2094,111 @@ rc_t CC ArgsHandleDebug (const Args * self)
 }
 #endif
 
+/*
+  The structure to be passed to the callback function called from BSTreeForEach
+  Used to collect bitmap mask about options-in-us and to keep the mask Shift parameter
+*/
+typedef struct BitmapReportInfo_struct {
+    uint64_t mask;
+    uint8_t shift;
+    bool toCollectOptionsMask; // 'true' to collect used options mask, 'false' to output a Bitmap Report
+} BitmapReportInfo;
+
+/* BSTreeForEach callback: prints one option as a list item */
+static
+void CC BitmapReportEntry(BSTNode* n, void* data)
+{
+    const Option* opt = (const Option*)n;
+
+    if (IsStandardOptionName(opt->name)) // Do not count Standard Options
+        return;
+
+    BitmapReportInfo* bitmapReportInfo = (BitmapReportInfo*)data;
+    uint64_t entryMask = (1ll << bitmapReportInfo->shift);
+    if (bitmapReportInfo->toCollectOptionsMask)
+    {
+        if (opt->count > 0)
+            bitmapReportInfo->mask |= entryMask;
+    }
+    else
+    {
+        char buf[128];
+        memset(buf, 0, sizeof(buf));
+        snprintf(buf, sizeof(buf), "  0x%016" PRIx64 " (1 << %2d)\t%s\n", entryMask, bitmapReportInfo->shift, opt->name);
+        KOutMsg(buf);
+    }
+    bitmapReportInfo->shift++;
+}
+
+#if _DEBUGGING
+rc_t CC ArgsHandlePrintArgbits(const Args* self)
+{
+    uint32_t count;
+    rc_t rc;
+
+    rc = ArgsOptionCount(self, OPTION_PRINT_ARGBITS, &count);
+    if (rc == 0)
+    {
+        if (count > 0)
+        {
+            KOutMsg("Bitmap report (--print-argbits):\n");
+            BitmapReportInfo bitmapReportInfo;
+            bitmapReportInfo.shift=0;
+            bitmapReportInfo.toCollectOptionsMask = false;
+            BSTreeForEach(&self->names, false, BitmapReportEntry, (void*)&bitmapReportInfo);
+        }
+    }
+    return rc;
+}
+#endif
+
+rc_t CC ArgsSetEnvVariable(const char* name, const char* value)
+{
+    if (name == NULL || value == NULL)
+        return RC(rcExe, rcProcess, rcUpdating, rcParam, rcNull);
+
+    /* an empty name or one containing '=' cannot be a valid variable name */
+    if (name[0] == '\0' || strchr(name, '=') != NULL)
+        return RC(rcExe, rcProcess, rcUpdating, rcName, rcInvalid);
+
+#if WINDOWS
+    /* os-native.h's setenv() macro only accepts string literals; use the CRT directly */
+    if (_putenv_s(name, value) != 0)
+        return RC(rcExe, rcProcess, rcUpdating, rcEnvironment, rcFailed);
+#else
+    if (setenv(name, value, 1) != 0)
+        return RC(rcExe, rcProcess, rcUpdating, rcEnvironment, rcFailed);
+#endif
+
+    return 0;
+}
+
+rc_t CC ArgsSetParamBitsEnvVariable(Args* self)
+{
+    rc_t rc = 0;
+
+    BitmapReportInfo bitmapReportInfo;
+    bitmapReportInfo.mask = 0;
+    bitmapReportInfo.shift = 0;
+    bitmapReportInfo.toCollectOptionsMask = true;
+    BSTreeForEach(&self->names, false, BitmapReportEntry, (void*)&bitmapReportInfo);
+
+    uint64_t bits = bitmapReportInfo.mask;
+    char buffer[32];
+    memset(buffer, 0, sizeof(buffer));
+    auto i = sizeof(buffer);
+    buffer[--i] = '\0';
+    while (bits) {
+        auto const nibble = bits & 0x0F;
+        buffer[--i] = (char)(nibble < 10 ? (nibble + '0') : (nibble - 10 + 'A'));
+        bits >>= 4;
+    }
+
+    rc = ArgsSetEnvVariable(ENV_VAR_PARAMETER_BITS, buffer + i);
+
+    return rc;
+}
+
 rc_t CC ArgsHandleStandardOptions (Args * self)
 {
     rc_t rc = 0;
@@ -2100,7 +2230,12 @@ rc_t CC ArgsHandleStandardOptions (Args * self)
         rc = ArgsHandleDebug (self);
         if (rc != 0)
             break;
+
+        rc = ArgsHandlePrintArgbits(self);
+        if (rc != 0)
+            break;
 #endif
+
     } while (0); /* not a real loop */
 
     return rc;
@@ -2184,6 +2319,8 @@ rc_t ArgsMakeAndHandleInt ( Args ** pself, int argc, const char ** argv,
                 MiniUsage(self);
                 break;
             }
+
+            rc = ArgsSetParamBitsEnvVariable (self);
 
             if ( pself != NULL ) {
                 * pself = self;

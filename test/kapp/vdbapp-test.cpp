@@ -233,6 +233,26 @@ TEST_CASE(App_HandleStandardOptions_Unknown)
     REQUIRE_EQ( 2, app.getArgC() ); // unchanged
 }
 
+TEST_CASE(Args_SetEnvVariable)
+{
+    REQUIRE_RC( ArgsSetEnvVariable( "VDBAPP_TEST_PARAM_BITS", "0x1234" ) );
+    const char * v = getenv( "VDBAPP_TEST_PARAM_BITS" );
+    REQUIRE_NOT_NULL( v );
+    REQUIRE_EQ( string( "0x1234" ), string( v ) );
+
+    // overwrites an existing value
+    REQUIRE_RC( ArgsSetEnvVariable( "VDBAPP_TEST_PARAM_BITS", "0x5678" ) );
+    REQUIRE_EQ( string( "0x5678" ), string( getenv( "VDBAPP_TEST_PARAM_BITS" ) ) );
+}
+
+TEST_CASE(Args_SetEnvVariable_BadArgs)
+{
+    REQUIRE_RC_FAIL( ArgsSetEnvVariable( nullptr, "x" ) );
+    REQUIRE_RC_FAIL( ArgsSetEnvVariable( "NAME", nullptr ) );
+    REQUIRE_RC_FAIL( ArgsSetEnvVariable( "", "x" ) );
+    REQUIRE_RC_FAIL( ArgsSetEnvVariable( "BAD=NAME", "x" ) );
+}
+
 int main(int argc, char* argv[])
 {
     return VDBAppTestSuite(argc, argv);

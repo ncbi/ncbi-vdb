@@ -117,6 +117,10 @@ extern OptDef StandardOptions [];
 #define ALIAS_REPORT    ""
 #define OPTION_REPORT   "ncbi_error_report"
 
+#if _DEBUGGING
+#define OPTION_PRINT_ARGBITS "print-argbits"
+#endif
+
 /* Make
  *  create the empty object
  */
@@ -435,6 +439,17 @@ void CC ArgsAppendModeSet ( bool AppendMode );
 /* hash of sra-tools repository used to generate unique version string */
 void SetSraToolsHash ( const char* str );
 const char * GetSraToolsHash ();
+
+/*
+ * ArgsSetParamBitsEnvVariable
+ *  sets environment variable "name" to "value" in the current process,
+ *  overwriting any existing value, so that it is inherited by child processes.
+ *  Works on both POSIX (setenv) and Windows (_putenv_s).
+ *
+ *  "name" [ IN ] - non-empty variable name, must not contain '='
+ *  "value" [ IN ] - value to assign (on Windows an empty value removes the variable)
+ */
+rc_t CC ArgsSetEnvVariable ( const char * name, const char * value );
 
 #ifdef __cplusplus
 }
