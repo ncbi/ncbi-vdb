@@ -2184,18 +2184,19 @@ rc_t CC ArgsSetParamBitsEnvVariable(Args* self)
     BSTreeForEach(&self->names, false, BitmapReportEntry, (void*)&bitmapReportInfo);
 
     uint64_t bits = bitmapReportInfo.mask;
-    char buffer[32];
-    memset(buffer, 0, sizeof(buffer));
-    auto i = sizeof(buffer);
-    buffer[--i] = '\0';
-    while (bits) {
-        auto const nibble = bits & 0x0F;
-        buffer[--i] = (char)(nibble < 10 ? (nibble + '0') : (nibble - 10 + 'A'));
-        bits >>= 4;
+    if(bits > 0)
+    {
+        char buffer[32];
+        memset(buffer, 0, sizeof(buffer));
+        auto i = sizeof(buffer);
+        buffer[--i] = '\0';
+        while (bits) {
+            auto const nibble = bits & 0x0F;
+            buffer[--i] = (char)(nibble < 10 ? (nibble + '0') : (nibble - 10 + 'A'));
+            bits >>= 4;
+        }
+        rc = ArgsSetEnvVariable(ENV_VAR_PARAMETER_BITS, buffer + i);
     }
-
-    rc = ArgsSetEnvVariable(ENV_VAR_PARAMETER_BITS, buffer + i);
-
     return rc;
 }
 
